@@ -29,6 +29,10 @@ turns that into a drawing as DRA-CAD shows it:
 * an image keeps the path of its file (``DRACAD_IMAGE_REFERENCED``); a
   reference to another drawing cannot be resolved and is left out
   (``DRACAD_EXTERNAL_REFERENCE_SKIPPED``);
+* a picture pasted from the clipboard as a bitmap is part of the file and
+  becomes an ``IMAGE`` with its pixels (``DRACAD_PASTED_PICTURE_EMBEDDED``);
+  any other object pasted from another program can only be drawn by that
+  program and is left out (``DRACAD_PASTED_OBJECT_SKIPPED``);
 * a colour is the RGB value of the palette entry; white and black lines are the
   colour that contrasts with the background (ACI 7), as DRA-CAD draws them;
 * DRA-CAD paints the last object of the file first, so the entities are listed
@@ -38,6 +42,7 @@ turns that into a drawing as DRA-CAD shows it:
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import math
 import re
@@ -174,6 +179,8 @@ class _ConversionContext:
     skipped_counts: Counter[str] = field(default_factory=Counter)
     counts: Counter[str] = field(default_factory=Counter)
     external_references: list[str] = field(default_factory=list)
+    #: Kinds of the pasted objects that are left out, as their programs name them.
+    pasted_objects: list[str] = field(default_factory=list)
     undefined_blocks: set[str] = field(default_factory=set)
     #: File name the drawing was read from; its fields print it.
     source_name: str | None = None
@@ -800,6 +807,8 @@ def _convert_entity(
         return _insert(entity, context)
     if kind == "IMAGE":
         return _image(entity, context)
+    if kind == "EMBEDDED_OBJECT":
+        return _embedded_object(entity, context)
     if kind == "PACKAGE":
         return _package(entity, context, scope)
     if kind in ("DIMENSION", "LEADER", "HATCH"):
@@ -1631,6 +1640,42 @@ def _image(entity: Any, context: _ConversionContext) -> list[dict[str, Any]]:
     return [context.add_converted(result)]
 
 
+def _embedded_object(entity: Any, context: _ConversionContext) -> list[dict[str, Any]]:
+    """An object pasted from another program.
+
+    A picture pasted as a bitmap is part of the file: it becomes an ``IMAGE``
+    with the bytes of its bitmap file. Any other object needs the program it
+    comes from to be drawn, and is left out.
+    """
+    data = entity.data
+    left, top = _xy(data["position"])
+    width, height = (float(value) for value in data["size"])
+    if not (width > 0 and height > 0):
+        raise ValueError("pasted object size must be positive")
+    find = getattr(context.drawing, "embedded_object", None)
+    item = find(int(data["object_id"])) if callable(find) else None
+    pixels = getattr(item, "data", None)
+    if getattr(item, "content", None) != "bitmap" or not pixels:
+        context.pasted_objects.append(str(getattr(item, "class_name", "") or "?"))
+        context.skipped_counts["EMBEDDED_OBJECT"] += 1
+        return []
+    result: dict[str, Any] = {
+        **_common(entity, context),
+        "kind": "IMAGE",
+        # The object states its upper left corner; an image is placed by its
+        # lower left one.
+        "insert": _xy([left, top - height]),
+        "width": width,
+        "height": height,
+        "rotation": 0.0,
+        "name": f"pasted-{int(item.item_number)}.bmp",
+        "mime_type": "image/bmp",
+        "data": base64.b64encode(bytes(pixels)).decode("ascii"),
+    }
+    context.counts["pasted_pictures"] += 1
+    return [context.add_converted(result)]
+
+
 # ---------------------------------------------------------------------------
 # Diagnostics
 
@@ -1769,6 +1814,29 @@ def _append_summary_diagnostics(
         "{count} images keep the path of their file (href); a DRA-CAD drawing does "
         "not contain the pixels.",
     )
+    summary(
+        "pasted_pictures",
+        "DRACAD_PASTED_PICTURE_EMBEDDED",
+        "info",
+        "preserved",
+        "{count} pictures pasted into the drawing are images with their pixels "
+        "(data): the bitmap is part of the file.",
+    )
+    if context.pasted_objects:
+        kinds = sorted(set(context.pasted_objects))
+        diagnostics.append(
+            ImportDiagnostic(
+                code="DRACAD_PASTED_OBJECT_SKIPPED",
+                severity="warning",
+                message=(
+                    f"{len(context.pasted_objects)} objects pasted from other programs "
+                    f"({', '.join(kinds[:5])}) are left out: only the program an "
+                    "object comes from can draw it."
+                ),
+                action="skipped",
+                details={"count": len(context.pasted_objects), "kinds": kinds},
+            )
+        )
     if context.external_references:
         names = sorted(set(context.external_references))
         diagnostics.append(

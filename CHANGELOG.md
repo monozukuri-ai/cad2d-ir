@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.19.2
+
+- DRA-CAD: a drawing with objects pasted from other programs is read
+  (`ezdracad` 0.1.0a5 or later). Such a drawing ends with a list of its pasted
+  objects, which `ezdracad` took for a damaged file, so the whole drawing
+  failed with "Failed to read DRA-CAD file". A picture pasted from the
+  clipboard as a bitmap is part of the file: it becomes an `IMAGE` with the
+  bytes of its bitmap file (`data`, `image/bmp`), at the rectangle DRA-CAD
+  draws it in and on the layer of the object
+  (`DRACAD_PASTED_PICTURE_EMBEDDED`). Any other pasted object, such as a
+  metafile picture or a table of a spreadsheet, can only be drawn by the
+  program it comes from and is left out; `DRACAD_PASTED_OBJECT_SKIPPED` names
+  the kinds. IR version unchanged.
+
 ## 0.19.1
 
 - MI: parts are placed with the scale and offset they are drawn with

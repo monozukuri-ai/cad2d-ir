@@ -235,6 +235,8 @@ in `details.count`:
 | `DRACAD_IMAGE_REFERENCED` | info | normalized | A placed image keeps the path of its file in `href`; a DRA-CAD drawing does not contain the pixels. |
 | `DRACAD_LAYOUT_SHEETS` | info | preserved | Sheets of the drawing are kept as `layouts`, with their windows onto the model; `entities` is the model. |
 | `DRACAD_PARTIAL_READ` | warning | skipped | `ezdracad` could not decode every object: kinds it does not read, objects that did not fit their layout, or stray records. `details` has the counts by object kind. |
+| `DRACAD_PASTED_OBJECT_SKIPPED` | warning | skipped | An object pasted from another program that is not a bitmap picture is left out: only the program it comes from can draw it. `details.kinds` lists the kinds as their programs name them. |
+| `DRACAD_PASTED_PICTURE_EMBEDDED` | info | preserved | A picture pasted into the drawing as a bitmap is an `IMAGE` with its pixels in `data`: the bitmap is part of the file. |
 | `DRACAD_POLYLINE_EXPLODED` | info | exploded | The members of a polyline do not form one path; they are drawn as separate lines and arcs and the fill of the polyline is left out. |
 | `DRACAD_TEXT_FIELD_FILLED` | info | normalized | Text fields (`{TCODE:…}`, `{PSET:…}`) were replaced by what DRA-CAD prints for them: the file name, the comment, the paper, the scales and the property set of the drawing. |
 | `DRACAD_TEXT_FIELD_UNRESOLVED` | info | normalized | Text fields were left empty: DRA-CAD takes their values from the application, the user, the clock or the file system, not from the drawing. |

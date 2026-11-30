@@ -1,8 +1,8 @@
 # DRA-CAD test fixtures
 
 Synthetic DRA-CAD drawings copied byte-for-byte from the `ezdracad` repository's
-`tests/fixtures/` (`best-effort8.cfb` and `best-effort1.cfb` renamed to `.mpz`,
-and `best-effort25u.mpuw`). They are assembled from scratch by `ezdracad`'s
+`tests/fixtures/` (`best-effort8.cfb`, `best-effort1.cfb` and
+`best-effort-pasted6.cfb` renamed to `.mpz`, and `best-effort25u.mpuw`). They are assembled from scratch by `ezdracad`'s
 `scripts/make_best_effort_fixture.py` and were **not** saved by DRA-CAD: they
 contain no third-party drawing content. They stay under the preserved
 [`ezdracad` license](LICENSE.ezdracad.txt) (PolyForm Noncommercial 1.0.0), not
@@ -10,9 +10,9 @@ under the MIT license of this repository.
 
 ```text
 repository: https://github.com/monozukuri-ai/ezdracad
-version:    0.1.0a4
+version:    0.1.0a5
 paths:      tests/fixtures/best-effort8.cfb, tests/fixtures/best-effort25u.mpuw,
-            tests/fixtures/best-effort1.cfb
+            tests/fixtures/best-effort1.cfb, tests/fixtures/best-effort-pasted6.cfb
 regenerate: python scripts/make_best_effort_fixture.py
 ```
 
@@ -36,11 +36,19 @@ states a scale of 1:100 and prints with the pen width of each colour.
 marker 1): shorter style tables, leftover bytes where nothing is stored and a
 compound file without a class identifier.
 
+`best-effort-pasted6.mpz` is an A3 sheet at full size (raw marker 6) with
+three objects pasted from other programs between two lines and a text: a
+picture pasted as a bitmap (400 by 300 pixels in two colours, drawn at half
+its natural size), a table of an invented spreadsheet program and a picture
+pasted as a metafile. Each has a storage in the compound file; one more storage
+is left over from an object the drawing no longer lists.
+
 | File | SHA-256 |
 | --- | --- |
 | `best-effort8.mpz` | `c0e7a82267b074882ef85a4f9c87efe3fd681da57f6744a0221107396a640169` |
 | `best-effort25u.mpuw` | `6c8722272d64a509d7b97afd9457af16539e7bdcd3517283bc33f032c9602f2a` |
 | `best-effort1.mpz` | `a8f6155b3f1e187f5ae051e2a1c673eea43defeea93cd86d1fb1ce40ed399d7a` |
+| `best-effort-pasted6.mpz` | `ce81d36438e1d30e67ecf754cab3522480114d0901e9f4990f205b8213729b60` |
 
 Drawings saved by DRA-CAD are vendor or third-party material and are not
 included; the opt-in gate `CAD2D_IR_DRACAD_FIXTURES` in

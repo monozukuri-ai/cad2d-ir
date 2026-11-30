@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import math
@@ -27,12 +28,16 @@ FIXTURES = Path(__file__).parent / "data" / "dracad"
 OLDER = FIXTURES / "best-effort8.mpz"
 UNICODE = FIXTURES / "best-effort25u.mpuw"
 EARLY = FIXTURES / "best-effort1.mpz"
+PASTED = FIXTURES / "best-effort-pasted6.mpz"
 SHA256 = {
     "best-effort8.mpz": "c0e7a82267b074882ef85a4f9c87efe3fd681da57f6744a0221107396a640169",
     "best-effort25u.mpuw": (
         "6c8722272d64a509d7b97afd9457af16539e7bdcd3517283bc33f032c9602f2a"
     ),
     "best-effort1.mpz": "a8f6155b3f1e187f5ae051e2a1c673eea43defeea93cd86d1fb1ce40ed399d7a",
+    "best-effort-pasted6.mpz": (
+        "ce81d36438e1d30e67ecf754cab3522480114d0901e9f4990f205b8213729b60"
+    ),
 }
 
 
@@ -410,6 +415,104 @@ def test_file_of_the_first_releases() -> None:
     )
     assert document["tables"]["layers"]["030"]["color"] == 7
     assert document["header"]["metadata"]["dracad"]["comment"] == "300x300mmタイル"
+
+
+def test_file_with_pasted_objects() -> None:
+    pytest.importorskip("ezdracad")
+    result = convert_dracad_file_to_ir(PASTED)
+    document = result.document
+    validate_ir(document)
+    # The picture is drawn first: DRA-CAD paints the last object of the file
+    # first, and the two lines and the text lie around the pasted objects.
+    assert [entity["kind"] for entity in document["entities"]] == [
+        "LINE",
+        "TEXT",
+        "IMAGE",
+        "LINE",
+    ]
+    image = next(e for e in document["entities"] if e["kind"] == "IMAGE")
+    width, height = 400 / 96 * 25.4 * 0.5, 300 / 96 * 25.4 * 0.5
+    # The file states the upper left corner (20, 250); an image is placed by
+    # its lower left one.
+    assert image["insert"] == pytest.approx([20.0, 250.0 - height])
+    assert (image["width"], image["height"]) == pytest.approx((width, height))
+    assert image["rotation"] == 0.0
+    assert (image["name"], image["mime_type"]) == ("pasted-2.bmp", "image/bmp")
+    pixels = base64.b64decode(image["data"], validate=True)
+    assert pixels[:2] == b"BM" and len(pixels) == 15662
+    assert int.from_bytes(pixels[18:22], "little") == 400
+    assert "href" not in image
+    # The layer and the place in the drawing order are those of the object.
+    assert image["layer"] == "005" and "005" in document["tables"]["layers"]
+    assert image["source"] == {
+        "format": "dracad",
+        "id": "root:1",
+        "kind": "EMBEDDED_OBJECT",
+    }
+
+    codes = {d.code: d for d in result.diagnostics}
+    embedded = codes["DRACAD_PASTED_PICTURE_EMBEDDED"]
+    assert (embedded.severity, embedded.details["count"]) == ("info", 1)
+    skipped = codes["DRACAD_PASTED_OBJECT_SKIPPED"]
+    assert (skipped.severity, skipped.action) == ("warning", "skipped")
+    assert skipped.details == {
+        "count": 2,
+        "kinds": ["Example Sheet", "Picture (Metafile)"],
+    }
+    assert "DRACAD_PARTIAL_READ" not in codes
+    assert "DRACAD_IMAGE_REFERENCED" not in codes
+    assert result.statistics["skipped_entity_counts"] == {"EMBEDDED_OBJECT": 2}
+
+
+def test_pasted_objects_without_their_bitmap_are_left_out() -> None:
+    def pasted(object_id: int, **attributes: Any) -> Any:
+        data = {"object_id": object_id, "position": [10.0, 80.0], "size": [40.0, 30.0]}
+        return entity("EMBEDDED_OBJECT", data, **attributes)
+
+    bitmap = b"BM" + bytes(60)
+    items = {
+        1: SimpleNamespace(
+            item_number=7, content="bitmap", data=bitmap, class_name="Picture"
+        ),
+        2: SimpleNamespace(
+            item_number=8, content="other", data=None, class_name="Example Sheet"
+        ),
+        3: SimpleNamespace(item_number=9, content="missing", data=None, class_name=""),
+        4: SimpleNamespace(item_number=10, content="bitmap", data=b"", class_name="P"),
+    }
+    source = drawing(
+        [pasted(1), pasted(2), pasted(3), pasted(4), pasted(5)],
+        embedded_object=items.get,
+    )
+    result = convert(source)
+    (image,) = result.document["entities"]
+    assert image["kind"] == "IMAGE" and image["name"] == "pasted-7.bmp"
+    assert image["insert"] == [10.0, 50.0]
+    assert base64.b64decode(image["data"]) == bitmap
+    skipped = next(
+        d for d in result.diagnostics if d.code == "DRACAD_PASTED_OBJECT_SKIPPED"
+    )
+    # An object without a list entry, without a storage or without a name
+    # stands as "?".
+    assert skipped.details == {"count": 4, "kinds": ["?", "Example Sheet", "P"]}
+
+    # A drawing read by an older ezdracad has no such lookup.
+    older = convert(drawing([pasted(1)]))
+    assert older.document["entities"] == []
+
+    flat = drawing(
+        [
+            entity(
+                "EMBEDDED_OBJECT",
+                {"object_id": 1, "position": [0.0, 0.0], "size": [0.0, 5.0]},
+            )
+        ],
+        embedded_object=items.get,
+    )
+    with pytest.raises(
+        ImporterError, match="Failed to convert DRA-CAD EMBEDDED_OBJECT"
+    ):
+        convert(flat)
 
 
 def test_both_record_layouts_convert_to_the_same_entities() -> None:

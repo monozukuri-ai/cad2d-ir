@@ -24,7 +24,7 @@ The registry in `cad2d_ir.importers.registry` currently dispatches:
 | MI | `.mi`, `.bi` | implemented (verified typed subset) | `ezmi2d>=0.2,<0.3` |
 | SXF | `.sxf`, `.sfc`, `.p21` | implemented | `ezsxf>=0.2,<0.4` |
 | ICD (iCAD SX) | `.icd` | implemented (2D drawing area) | `icadkit>=0.3.10,<0.4` |
-| DRA-CAD | `.mpz`, `.mps`, `.mpx`, `.mpuw` | implemented (2D, as drawn) | `ezdracad>=0.1.0a4,<0.2` |
+| DRA-CAD | `.mpz`, `.mps`, `.mpx`, `.mpuw` | implemented (2D, as drawn) | `ezdracad>=0.1.0a5,<0.2` |
 
 ## JWW vertical slice
 
@@ -789,6 +789,8 @@ converts what DRA-CAD draws:
 | arrowhead | `LINE`, `LWPOLYLINE`, `CIRCLE` or solid `HATCH` | by its type; the tip is the stored position; a one-sided head stands on the left of its direction, and on the right when it points anywhere from straight up over left to straight down |
 | block reference, block definition | `INSERT`, `tables.blocks` | |
 | image | `IMAGE` with `href` | lower-left corner and drawn size; no pixels (`DRACAD_IMAGE_REFERENCED`) |
+| picture pasted from the clipboard as a bitmap | `IMAGE` with `data` | the bytes of its bitmap file as `image/bmp`, at the rectangle DRA-CAD draws it in (`DRACAD_PASTED_PICTURE_EMBEDDED`) |
+| any other object pasted from another program (a metafile picture, a table of a spreadsheet) | left out | only its own program can draw it (`DRACAD_PASTED_OBJECT_SKIPPED`) |
 | reference to another drawing, laid under this one or placed as a part | left out | `DRACAD_EXTERNAL_REFERENCE_SKIPPED` |
 | sheet with its windows onto the model | `layouts` | see below (`DRACAD_LAYOUT_SHEETS`) |
 

@@ -582,6 +582,18 @@ DIAGNOSTIC_CODES: dict[str, DiagnosticCode] = {
         "DRA-CAD import",
         "A placed image keeps the path of its file in `href`; a DRA-CAD drawing does not contain the pixels.",
     ),
+    "DRACAD_PASTED_PICTURE_EMBEDDED": DiagnosticCode(
+        "info",
+        "preserved",
+        "DRA-CAD import",
+        "A picture pasted into the drawing as a bitmap is an `IMAGE` with its pixels in `data`: the bitmap is part of the file.",
+    ),
+    "DRACAD_PASTED_OBJECT_SKIPPED": DiagnosticCode(
+        "warning",
+        "skipped",
+        "DRA-CAD import",
+        "An object pasted from another program that is not a bitmap picture is left out: only the program it comes from can draw it. `details.kinds` lists the kinds as their programs name them.",
+    ),
     "DRACAD_EXTERNAL_REFERENCE_SKIPPED": DiagnosticCode(
         "warning",
         "skipped",
@@ -1105,7 +1117,7 @@ DIAGNOSTIC_CODES: dict[str, DiagnosticCode] = {
         "normalized",
         "DXF export",
         "Layer, linetype or style names with characters AutoCAD does not allow "
-        "in a name (`<>/\\\":;?*|,=` and control characters) were written with `_` "
+        'in a name (`<>/\\":;?*|,=` and control characters) were written with `_` '
         "in their place.",
     ),
     "DXF_INSERT_TRANSFORM_OMITTED": DiagnosticCode(

@@ -1,7 +1,7 @@
 [project]
 name = "cad2d-ir"
 # The release version: use scripts/set_version.py to update it and derived files.
-version = "0.19.1"
+version = "0.19.2"
 description = "Intermediate representation (IR) and importers for 2D CAD formats"
 readme = "README.md"
 license = "MIT"
@@ -29,7 +29,7 @@ dependencies = [
     # The DXF writer and the entity conversion of the JWW importer are native
     # code: the Rust extension under native/, released with this package under
     # the same version (scripts/set_version.py generates this pin).
-    "cad2d-ir-native==0.19.1",
+    "cad2d-ir-native==0.19.2",
     "jsonschema>=4.23.0",
 ]
 
@@ -38,7 +38,7 @@ dwg = ["ezdwg>=0.11,<1"]
 dgn = ["ezdgn>=0.3,<0.4"]
 # ezdracad has its own licence terms (PolyForm Noncommercial, see README), so
 # like inventor-kit it is deliberately not part of `all`.
-dracad = ["ezdracad>=0.1.0a4,<0.2"]
+dracad = ["ezdracad>=0.1.0a5,<0.2"]
 dwf = ["ezdwf>=0.0.11,<0.1"]
 # edrawings-kit ships wheels for Linux x86_64, Windows and macOS arm64 only; like
 # icadkit it stays out of `all` so that `cad2d-ir[all]` installs on Linux aarch64.
