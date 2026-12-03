@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.19.3
+
+- DWF: a drawing with many entities is imported faster. The metadata of an
+  entity's style was built again for every entity, only to be found among the
+  styles already kept; a style object that cannot change (`ezdwf` hands one to
+  every entity drawn with the same rendition) is now looked up by the object
+  first. The name of an entity's kind is no longer put in upper case several
+  times per entity, and the table of a layer that exists is not built again.
+  The IR is unchanged.
+- SXF (SFC and P21): a large drawing is imported faster. The helpers that read
+  points, colours and attributes asked `isinstance` about an abstract class
+  (`Mapping`, `Sequence`) for every value, which costs several times a check
+  against a built-in type; the built-in types are now told first, and the
+  types found not to be mappings are remembered. The IR is unchanged.
+
 ## 0.19.2
 
 - DRA-CAD: a drawing with objects pasted from other programs is read

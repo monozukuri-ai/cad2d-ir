@@ -986,14 +986,19 @@ def _ring(values: Iterable[Any], label: str) -> list[list[float]]:
 
 
 def _point(value: Any) -> list[float]:
-    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
+    kind = type(value)
+    if (
+        kind is not tuple
+        and kind is not list
+        and (not isinstance(value, Sequence) or isinstance(value, (str, bytes)))
+    ):
         raise TypeError("point must be a coordinate sequence")
     if len(value) < 2:
         raise ValueError("point must contain x and y")
-    point = [float(value[0]), float(value[1])]
-    if not all(math.isfinite(item) for item in point):
+    x, y = float(value[0]), float(value[1])
+    if not (math.isfinite(x) and math.isfinite(y)):
         raise ValueError("point coordinates must be finite")
-    return point
+    return [x, y]
 
 
 def _source_id(primitive: Any) -> int:
@@ -1004,8 +1009,34 @@ def _style(primitive: Any) -> Any:
     return _attr(primitive, "style", None)
 
 
-def _attr(value: Any, name: str, default: Any = None) -> Any:
+# The checks below ask ``isinstance`` about an abstract class (``Mapping``,
+# ``Sequence``) once or more per value of a drawing, and such a check costs
+# several times one against a concrete type: a tenth of the import of a large
+# drawing went into them. The built-in types are told by ``type`` first, and
+# the types found not to be mappings (the primitives and styles of ezsxf) are
+# remembered. The answers are the ones ``isinstance`` gives.
+_NON_MAPPING_TYPES: set[type] = set()
+_NON_MAPPING_TYPES_REMEMBERED = 256
+
+
+def _is_mapping(value: Any) -> bool:
+    kind = type(value)
+    if kind is dict:
+        return True
+    if kind in _NON_MAPPING_TYPES:
+        return False
     if isinstance(value, Mapping):
+        return True
+    if len(_NON_MAPPING_TYPES) < _NON_MAPPING_TYPES_REMEMBERED:
+        _NON_MAPPING_TYPES.add(kind)
+    return False
+
+
+def _attr(value: Any, name: str, default: Any = None) -> Any:
+    kind = type(value)
+    if kind is dict:
+        return value.get(name, default)
+    if kind not in _NON_MAPPING_TYPES and _is_mapping(value):
         return value.get(name, default)
     return getattr(value, name, default)
 
@@ -1014,13 +1045,21 @@ def _iter_attr(value: Any, name: str) -> Iterable[Any]:
     result = _attr(value, name, ())
     if result is None:
         return ()
+    kind = type(result)
+    if kind is tuple or kind is list:
+        return result
     if isinstance(result, Iterable) and not isinstance(result, (str, bytes)):
         return result
     raise TypeError(f"{name} must be iterable")
 
 
 def _sequence(value: Any, label: str) -> Sequence[Any]:
-    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
+    kind = type(value)
+    if (
+        kind is not list
+        and kind is not tuple
+        and (not isinstance(value, Sequence) or isinstance(value, (str, bytes)))
+    ):
         raise TypeError(f"{label} must be a sequence")
     return value
 
@@ -1028,14 +1067,19 @@ def _sequence(value: Any, label: str) -> Sequence[Any]:
 def _mapping_sequence(value: Any, label: str) -> list[Mapping[str, Any]]:
     result = []
     for index, item in enumerate(_sequence(value, label)):
-        if not isinstance(item, Mapping):
+        if type(item) is not dict and not _is_mapping(item):
             raise TypeError(f"{label}[{index}] must be a mapping")
         result.append(item)
     return result
 
 
 def _color_hex(value: Any) -> str:
-    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
+    kind = type(value)
+    if (
+        kind is not tuple
+        and kind is not list
+        and (not isinstance(value, Sequence) or isinstance(value, (str, bytes)))
+    ):
         raise TypeError("color must be an RGB sequence")
     if len(value) < 3:
         raise ValueError("color must contain red, green, and blue")
@@ -1332,16 +1376,16 @@ def _p21_records(parsed: Mapping[str, Any]) -> dict[int, dict[str, Mapping[str, 
     """``{entity id: {RECORD KEYWORD: record}}`` for every DATA entity."""
     result: dict[int, dict[str, Mapping[str, Any]]] = {}
     for entity in parsed.get("entities") or []:
-        if not isinstance(entity, Mapping) or entity.get("id") is None:
+        if not _is_mapping(entity) or entity.get("id") is None:
             continue
         records = entity.get("records")
         if not isinstance(records, list):
             record = entity.get("record")
-            records = [record] if isinstance(record, Mapping) else []
+            records = [record] if _is_mapping(record) else []
         result[int(entity["id"])] = {
             str(record.get("keyword", "")).upper(): record
             for record in records
-            if isinstance(record, Mapping)
+            if type(record) is dict or _is_mapping(record)
         }
     return result
 
@@ -1655,7 +1699,7 @@ def _p21_symbol_target_transform(
 
 
 def _p21_reference(value: Any) -> int | None:
-    if isinstance(value, Mapping) and value.get("kind") == "reference":
+    if _is_mapping(value) and value.get("kind") == "reference":
         try:
             return int(value["value"])
         except (KeyError, TypeError, ValueError):
@@ -1667,7 +1711,7 @@ def _p21_references(value: Any) -> Iterable[int]:
     reference = _p21_reference(value)
     if reference is not None:
         yield reference
-    elif isinstance(value, Mapping):
+    elif _is_mapping(value):
         for child in value.values():
             yield from _p21_references(child)
     elif isinstance(value, (list, tuple)):

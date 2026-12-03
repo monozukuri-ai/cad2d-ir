@@ -68,6 +68,12 @@ class _ConversionContext:
     style_metadata_cache: dict[tuple[tuple[str, Any], ...], dict[str, Any]] = field(
         default_factory=dict
     )
+    # The same dictionaries by style object, for styles that cannot change (a
+    # frozen dataclass: ezdwf hands one to every entity drawn with the same
+    # rendition). Each entry keeps its style, so an ``id`` names one object.
+    style_metadata_by_object: dict[int, tuple[Any, dict[str, Any]]] = field(
+        default_factory=dict
+    )
     next_entity_number: int = 1
     embedded_images: int = 0
     # Millimetres per unit of the sheet being converted (``None`` when unknown);
@@ -154,22 +160,35 @@ class _ConversionContext:
         return cached
 
     def shared_style_metadata(self, style: Any) -> dict[str, Any]:
+        # Building the metadata of a style only to find it in the cache took a
+        # sixth of the import of a large drawing: an entity usually has the
+        # style object of the entity before it.
+        known = self.style_metadata_by_object.get(id(style))
+        if known is not None and known[0] is style:
+            return known[1]
         value = _style_metadata(style)
         try:
             key = tuple(sorted((k, _hashable(v)) for k, v in value.items()))
         except TypeError:
             return value
         cached = self.style_metadata_cache.get(key)
-        if cached is not None:
-            return cached
-        self.style_metadata_cache[key] = value
-        return value
+        if cached is None:
+            cached = self.style_metadata_cache[key] = value
+        if _is_frozen(style):
+            if len(self.style_metadata_by_object) >= _STYLE_OBJECTS_KEPT:
+                self.style_metadata_by_object.clear()
+            self.style_metadata_by_object[id(style)] = (style, cached)
+        return cached
 
     def allocate_id(self) -> str:
         entity_id = f"DWF_E{self.next_entity_number:08d}"
         self.next_entity_number += 1
         return entity_id
 
+
+# Style objects whose metadata is kept by object at a time (see
+# ``_ConversionContext.shared_style_metadata``); the styles stay alive with it.
+_STYLE_OBJECTS_KEPT = 4096
 
 # Gap between tiled sheets as a share of the cell width (the same as IDW sheets).
 DEFAULT_SHEET_GAP_RATIO = 0.1
@@ -1033,9 +1052,9 @@ def _entity_common(
     )
     if color is not None:
         color = context.intern(color)
-    layer = context.layers.setdefault(
-        layer_name,
-        {
+    layer = context.layers.get(layer_name)
+    if layer is None:
+        layer = context.layers[layer_name] = {
             "linetype": linetype,
             "plot": bool(getattr(style, "visible", True)),
             "metadata": {
@@ -1044,8 +1063,7 @@ def _entity_common(
                     "source_sheet": sheet_index,
                 }
             },
-        },
-    )
+        }
     if color is not None:
         layer.setdefault("color", color)
     lineweight = getattr(style, "nominal_stroke_width", None)
@@ -1062,9 +1080,10 @@ def _entity_common(
         "opacity_masks": len(getattr(source_entity, "opacity_masks", ())),
         "compositing_groups": len(getattr(source_entity, "compositing_groups", ())),
     }
-    context.appearance_effect_counts.update(
-        {name: count for name, count in appearance_effects.items() if count > 0}
-    )
+    if any(appearance_effects.values()):
+        context.appearance_effect_counts.update(
+            {name: count for name, count in appearance_effects.items() if count > 0}
+        )
     # シート名・単位などの定数は文書メタデータのsheets一覧にあり、要素ごとには
     # 動的な最小限だけ持つ(entity_indexはsource.idの「区:流:番」と重複するため
     # 省略)。効果カウントは非ゼロのときだけ載せる
@@ -1756,12 +1775,31 @@ def _without_repeated_closure(points: list[list[float]]) -> list[list[float]]:
     return points
 
 
+# The upper-case name of each kind seen, by the name as the parser gives it
+# (asked several times per entity; a drawing has a handful of kinds).
+_KIND_NAMES: dict[str, str] = {}
+_KIND_NAMES_KEPT = 256
+
+
 def _kind(source_entity: Any) -> str:
     value = getattr(source_entity, "kind", None)
     if value is None:
         dxftype = getattr(source_entity, "dxftype", None)
         value = dxftype() if callable(dxftype) else type(source_entity).__name__
+    if type(value) is str:
+        name = _KIND_NAMES.get(value)
+        if name is None:
+            name = value.strip().upper().replace("-", "_").replace(" ", "_")
+            if len(_KIND_NAMES) < _KIND_NAMES_KEPT:
+                _KIND_NAMES[value] = name
+        return name
     return str(value).strip().upper().replace("-", "_").replace(" ", "_")
+
+
+def _is_frozen(value: Any) -> bool:
+    """Whether ``value`` is an instance of a frozen dataclass (its fields stay as they are)."""
+    params = getattr(type(value), "__dataclass_params__", None)
+    return bool(getattr(params, "frozen", False))
 
 
 def _source_id(source_entity: Any) -> str:
