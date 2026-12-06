@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.20.1
+
+- DXF: a file whose line breaks were doubled is read. A carriage return
+  doubled before the line feed (CR CR LF, which a text-mode copy of a CR LF
+  file leaves) is one line break, and an empty line after every line (LF LF,
+  CR LF CR LF) is dropped; the code page named in the header is found through
+  either. Such a file used to fail with "Invalid DXF group code at line 3".
+  The import reports `DXF_LINE_BREAKS_NORMALIZED` (info) with the number of
+  line breaks. A stray carriage return in front of a line break of an
+  otherwise regular file no longer shifts group codes and values against each
+  other. The IR of a file with regular line breaks is unchanged.
+- DXF: text in which no record can be found is rejected as "Not a DXF
+  document: no SECTION record found" whether or not its first lines pass for
+  a group code and a value. It used to be reported as "Invalid DXF group code
+  at line 1", followed by the start of the input.
+
 ## 0.20.0
 
 - Tfas: new importer for CADWe'll Tfas drawings (`.tfs`, `.tfx`) and templates

@@ -483,7 +483,8 @@ def _raw_header_string(raw: bytes, name: str) -> str | None:
     """
     end = raw.find(b"ENDSEC")
     text = (raw if end < 0 else raw[:end]).decode("latin-1")
-    lines = text.splitlines()
+    # Doubled line breaks would put an empty line between a name and its value
+    lines, _ = _without_doubled_line_breaks(text.splitlines())
     for index in range(0, len(lines) - 3, 2):
         if lines[index].strip() != "9":
             continue
@@ -533,8 +534,38 @@ def _utf8_overrides_codepage(
 
 
 _DXF_LINE_BREAK = re.compile(r"\r\n|\n|\r")
+# Line breaks of DXF text being read. Carriage returns before a line feed are one
+# break however many there are: copying a CR LF file through a text-mode stream
+# doubles the carriage return (CR CR LF), which would otherwise read as an empty
+# line after every line and leave no group code where one is expected.
+_DXF_READ_LINE_BREAK = re.compile(r"\r+\n|\n|\r")
+_DXF_DOUBLED_CARRIAGE_RETURN = "\r\r\n"
+
 _DXF_RECORD_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 _BINARY_DXF_SENTINEL = b"AutoCAD Binary DXF\r\n\x1a\x00"
+
+
+def _without_doubled_line_breaks(lines: list[str]) -> tuple[list[str], int]:
+    """Lines without the empty line that a doubled line break leaves after each.
+
+    Converting the line breaks of a file whose breaks were already converted
+    leaves an empty line after every line (CR CR LF split at each carriage
+    return, LF LF, CR LF CR LF). The values of a DXF are on every second line
+    and are not all empty, so an empty line on every second line from the
+    first line with content on is never part of the drawing: the lines are
+    returned from that line on, without those empty lines, together with how
+    many were dropped. Lines that are not doubled are returned unchanged, with 0.
+    """
+    count = len(lines)
+    start = 0
+    while start < count and not lines[start].strip():
+        start += 1
+    if count - start < 3:
+        return lines, 0
+    if any(lines[index].strip() for index in range(start + 1, count, 2)):
+        return lines, 0
+    kept = lines[start::2]
+    return kept, count - start - len(kept)
 
 
 def _is_binary_dxf(raw: bytes) -> bool:
@@ -786,11 +817,41 @@ def _parse_pairs(
     form feeds and other separators that legitimately occur inside string values).
     Leading blank lines, anything after the ``0``/``EOF`` pair and a single unpaired
     trailing line (truncated upload, stray newline, padding) are ignored instead of
-    rejecting the file.
+    rejecting the file. Carriage returns doubled before a line feed (CR CR LF) are
+    one line break (``DXF_LINE_BREAKS_NORMALIZED``).
     """
-    raw_lines = _DXF_LINE_BREAK.split(dxf_text)
+    doubled = dxf_text.count(_DXF_DOUBLED_CARRIAGE_RETURN)
+    if doubled:
+        _import_diagnose(
+            diagnostics,
+            warnings,
+            code="DXF_LINE_BREAKS_NORMALIZED",
+            severity="info",
+            message=(
+                f"{doubled} line break(s) carried a doubled carriage return "
+                "(CR CR LF, as a text-mode copy of a CR LF file leaves them); "
+                "each was read as one line break."
+            ),
+            action="normalized",
+            details={"line_breaks": doubled},
+        )
+    raw_lines = _DXF_READ_LINE_BREAK.split(dxf_text)
     while raw_lines and raw_lines[-1].strip() == "":
         raw_lines.pop()
+    raw_lines, dropped = _without_doubled_line_breaks(raw_lines)
+    if dropped:
+        _import_diagnose(
+            diagnostics,
+            warnings,
+            code="DXF_LINE_BREAKS_NORMALIZED",
+            severity="info",
+            message=(
+                "Every line was followed by an empty line (line breaks doubled by "
+                f"a newline conversion); the {dropped} empty line(s) were dropped."
+            ),
+            action="normalized",
+            details={"line_breaks": dropped},
+        )
     start = 0
     while start < len(raw_lines) and raw_lines[start].strip() == "":
         start += 1
@@ -806,6 +867,16 @@ def _parse_pairs(
         except ValueError as exc:
             resume = _find_dxf_resync_index(raw_lines, index)
             if resume is None:
+                if not any(
+                    code == 0 and value.strip().upper() == "SECTION"
+                    for code, value in pairs
+                ):
+                    # No record starts here or later and none was read: the
+                    # text is not DXF at all (as _pairs_to_ir says of pairs
+                    # without a SECTION)
+                    raise ValueError(
+                        "Not a DXF document: no SECTION record found"
+                    ) from exc
                 raise ValueError(
                     f"Invalid DXF group code at line {index + 1}: {code_text}"
                 ) from exc

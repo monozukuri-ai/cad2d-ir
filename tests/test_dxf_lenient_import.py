@@ -361,8 +361,104 @@ def test_import_file_surfaces_structured_codes(tmp_path: Path) -> None:
     ],
 )
 def test_text_without_any_section_is_rejected(text: str) -> None:
-    with pytest.raises(ValueError, match="no SECTION|Invalid DXF group code"):
+    with pytest.raises(ValueError, match="Not a DXF document: no SECTION"):
         dxf_to_ir(text)
+
+
+def test_unreadable_line_after_a_section_is_still_a_group_code_error() -> None:
+    # A DXF that breaks off into something else is not "not a DXF document"
+    text = "0\nSECTION\n2\nENTITIES\nnot a group code\nmore\n"
+    with pytest.raises(ValueError, match="Invalid DXF group code at line 5"):
+        dxf_to_ir(text)
+
+
+def _header_and_entities() -> list[str]:
+    # The empty value of $PROJECTNAME must stay a line of its own
+    header = ["0", "SECTION", "2", "HEADER", "9", "$PROJECTNAME", "1", ""]
+    text_entity = ["0", "TEXT", "5", "T", "8", "0", "10", "0", "20", "0", "40", "2.5"]
+    return [
+        *header,
+        *("0", "ENDSEC", "0", "SECTION", "2", "ENTITIES"),
+        *_line("A"),
+        *text_entity,
+        *("1", "ab"),
+        *_line("C"),
+        *("0", "ENDSEC", "0", "EOF"),
+    ]
+
+
+@pytest.mark.parametrize("line_break", ["\r\r\n", "\n\n", "\r\n\r\n", "\r\r"])
+def test_doubled_line_breaks_are_read_as_single_ones(line_break: str) -> None:
+    lines = _header_and_entities()
+    expected = dxf_to_ir("\n".join(lines) + "\n")
+    diagnostics: list[ImportDiagnostic] = []
+    warnings: list[str] = []
+
+    ir = dxf_to_ir(
+        "".join(line + line_break for line in lines),
+        warnings=warnings,
+        diagnostics=diagnostics,
+    )
+
+    assert [entity["id"] for entity in ir["entities"]] == ["EA", "ET", "EC"]
+    assert ir["entities"] == expected["entities"]
+    assert _codes(diagnostics) == ["DXF_LINE_BREAKS_NORMALIZED"]
+    assert diagnostics[0].severity == "info"
+    assert diagnostics[0].action == "normalized"
+    # One for every line whose break was doubled (the last line's break is the
+    # end of the text unless a carriage return is left in front of its line feed)
+    doubled = len(lines) if line_break == "\r\r\n" else len(lines) - 1
+    assert diagnostics[0].details == {"line_breaks": doubled}
+    assert warnings == []
+
+
+def test_blank_lines_of_a_single_spaced_file_are_kept() -> None:
+    # Only a blank line after *every* line is a doubled break: here the empty
+    # value of $PROJECTNAME is the one blank line
+    diagnostics: list[ImportDiagnostic] = []
+
+    ir = dxf_to_ir("\r\n".join(_header_and_entities()), diagnostics=diagnostics)
+
+    assert [entity["id"] for entity in ir["entities"]] == ["EA", "ET", "EC"]
+    assert _codes(diagnostics) == []
+
+
+def test_stray_carriage_return_before_a_line_break_keeps_the_pairing() -> None:
+    lines = _header_and_entities()
+    text = "\r\n".join(lines).replace("ab\r\n", "ab\r\r\n")
+    diagnostics: list[ImportDiagnostic] = []
+
+    ir = dxf_to_ir(text, diagnostics=diagnostics)
+
+    # The line after the text is still the group code of the next record
+    assert [entity["id"] for entity in ir["entities"]] == ["EA", "ET", "EC"]
+    assert ir["entities"][1]["text"] == "ab"
+    assert _codes(diagnostics) == ["DXF_LINE_BREAKS_NORMALIZED"]
+    assert diagnostics[0].details == {"line_breaks": 1}
+
+
+@pytest.mark.parametrize("line_break", [b"\r\r\n", b"\n\n", b"\r\n"])
+def test_codepage_is_read_through_doubled_line_breaks(
+    tmp_path: Path, line_break: bytes
+) -> None:
+    # 0xE9 is "e acute" in ANSI_1252; alone it is neither UTF-8 nor a whole
+    # CP932 character, so the text is right only if $DWGCODEPAGE was found
+    lines = [
+        *(b"0", b"SECTION", b"2", b"HEADER", b"9", b"$ACADVER", b"1", b"AC1015"),
+        *(b"9", b"$DWGCODEPAGE", b"3", b"ANSI_1252", b"0", b"ENDSEC"),
+        *(b"0", b"SECTION", b"2", b"ENTITIES", b"0", b"TEXT", b"5", b"T"),
+        *(b"8", b"0", b"10", b"0", b"20", b"0", b"40", b"2.5", b"1", b"caf\xe9"),
+        *(b"0", b"ENDSEC", b"0", b"EOF"),
+    ]
+    path = tmp_path / "doubled.dxf"
+    path.write_bytes(b"".join(line + line_break for line in lines))
+
+    result = import_file(path)
+
+    assert result.document["source"]["metadata"]["encoding"] == "cp1252"
+    assert [entity["text"] for entity in result.document["entities"]] == ["café"]
+    doubled = "DXF_LINE_BREAKS_NORMALIZED" in _codes(result.diagnostics)
+    assert doubled == (line_break != b"\r\n")
 
 
 def test_solid_and_trace_become_solid_hatch_loops_in_outline_order() -> None:

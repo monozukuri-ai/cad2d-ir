@@ -293,6 +293,12 @@ DIAGNOSTIC_CODES: dict[str, DiagnosticCode] = {
     "DXF_BINARY_DETECTED": DiagnosticCode(
         "info", "detected", "DXF import", "The input was a binary DXF file."
     ),
+    "DXF_LINE_BREAKS_NORMALIZED": DiagnosticCode(
+        "info",
+        "normalized",
+        "DXF import",
+        "Line breaks with a doubled carriage return were read as one line break.",
+    ),
     "DXF_STREAM_RESYNCED": DiagnosticCode(
         "warning",
         "skipped",
