@@ -1649,6 +1649,90 @@ DIAGNOSTIC_CODES: dict[str, DiagnosticCode] = {
         "EDRW import",
         "No 2D sheet geometry could be read (an old eDrawings stream edrawings-kit does not decode, or a file without sheets); the document is empty.",
     ),
+    "TFAS_3D_GEOMETRY_SKIPPED": DiagnosticCode(
+        "info",
+        "skipped",
+        "Tfas import",
+        "Vertex lists of the 3D model of pipes, ducts and parts are not part of the 2D drawing and are left out.",
+    ),
+    "TFAS_ATTRIBUTES_DEFAULTED": DiagnosticCode(
+        "info",
+        "assumed",
+        "Tfas import",
+        "Shapes carry no colour or no line type of their own and their Tfas layer names none either; Tfas chooses these as it draws. They take the default colour and a continuous line. `details` has the counts.",
+    ),
+    "TFAS_ENTITY_CONVERSION_FAILED": DiagnosticCode(
+        "error",
+        "skipped",
+        "Tfas import",
+        "A shape could not be converted (non-strict mode); it was skipped.",
+    ),
+    "TFAS_HIDDEN_LAYERS": DiagnosticCode(
+        "info",
+        "normalized",
+        "Tfas import",
+        "Shapes on Tfas layers that were not displayed when the drawing was saved are on hidden layers named `sheet / layer`. `details.layers` lists them.",
+    ),
+    "TFAS_HIDDEN_SHAPES_SKIPPED": DiagnosticCode(
+        "info",
+        "skipped",
+        "Tfas import",
+        "Shapes whose outline is stored as not drawn (construction geometry, other representations of a part, joined ends of pipes and ducts) are left out, as Tfas does not draw them.",
+    ),
+    "TFAS_LAYOUT_SHEETS_SKIPPED": DiagnosticCode(
+        "warning",
+        "skipped",
+        "Tfas import",
+        "Sheets of print layouts, which show the model through windows, are left out; only the model layout is converted. `details.sheets` lists their names.",
+    ),
+    "TFAS_LINETYPE_PATTERN_UNKNOWN": DiagnosticCode(
+        "info",
+        "approximated",
+        "Tfas import",
+        "Line types whose dash pattern is not known are drawn as continuous lines. `details.linetypes` has the number of shapes by line type.",
+    ),
+    "TFAS_PARTIAL_READ": DiagnosticCode(
+        "warning",
+        "skipped",
+        "Tfas import",
+        "`eztfas` could not read every part of the drawing: whole sheets, or shapes of kinds it does not read. They are left out; `details` has the counts.",
+    ),
+    "TFAS_POINTS_SKIPPED": DiagnosticCode(
+        "info",
+        "skipped",
+        "Tfas import",
+        "Points, which mark reference positions of figures such as dimensions, are left out.",
+    ),
+    "TFAS_SHEETS_AS_LAYERS": DiagnosticCode(
+        "info",
+        "normalized",
+        "Tfas import",
+        "The sheets of the model layout became layers named after the sheets; a sheet that was not displayed when the drawing was saved is a hidden layer. The drawing scale and the paper are in `header.metadata.tfas`.",
+    ),
+    "TFAS_SHEET_LAYOUT_UNKNOWN": DiagnosticCode(
+        "warning",
+        "assumed",
+        "Tfas import",
+        "The layout a sheet belongs to could not be read; the sheet was taken as a sheet of the model layout.",
+    ),
+    "TFAS_STYLES_UNAVAILABLE": DiagnosticCode(
+        "warning",
+        "assumed",
+        "Tfas import",
+        "The installed `eztfas` does not report colours, line types, line widths and the state of Tfas layers (0.1.0a3 or later does); every shape takes the default colour and a continuous line, and shapes of hidden Tfas layers are drawn.",
+    ),
+    "TFAS_TEXT_ANCHOR_UNKNOWN": DiagnosticCode(
+        "info",
+        "assumed",
+        "Tfas import",
+        "A text has an alignment that is not identified; its insertion point was taken as the lower left corner. `details.codes` has the stored codes.",
+    ),
+    "TFAS_TEXT_VERTICAL_IGNORED": DiagnosticCode(
+        "info",
+        "normalized",
+        "Tfas import",
+        "A text in a font for vertical writing is laid out horizontally.",
+    ),
 }
 
 ALL_CODES: tuple[str, ...] = tuple(sorted(DIAGNOSTIC_CODES))

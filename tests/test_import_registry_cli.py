@@ -23,6 +23,7 @@ def test_detect_source_format_is_case_insensitive() -> None:
     assert detect_source_format("drawing.MI") == "mi"
     assert detect_source_format("drawing.BI") == "mi"
     assert detect_source_format("drawing.SFC") == "sxf"
+    assert detect_source_format("drawing.TFS") == "tfas"
 
     with pytest.raises(UnsupportedSourceFormatError):
         detect_source_format("drawing.bin")
@@ -63,6 +64,7 @@ def test_registry_dispatches_optional_adapters(
         jww,
         mi,
         sxf,
+        tfas,
     )
 
     calls: list[tuple[str, Path]] = []
@@ -103,6 +105,10 @@ def test_registry_dispatches_optional_adapters(
         calls.append(("dracad", path))
         return "dracad-result"
 
+    def fake_tfas(path: Path, *, options: object) -> str:
+        calls.append(("tfas", path))
+        return "tfas-result"
+
     def fake_icad(path: Path, *, options: object) -> str:
         calls.append(("icd", path))
         return "icd-result"
@@ -122,6 +128,7 @@ def test_registry_dispatches_optional_adapters(
     monkeypatch.setattr(icad, "convert_icad_file_to_ir", fake_icad)
     monkeypatch.setattr(edrawings, "convert_edrw_file_to_ir", fake_edrw)
     monkeypatch.setattr(sxf, "convert_sxf_file_to_ir", fake_sxf)
+    monkeypatch.setattr(tfas, "convert_tfas_file_to_ir", fake_tfas)
 
     dwg_path = tmp_path / "drawing.dwg"
     dgn_path = tmp_path / "drawing.dgn"
@@ -148,6 +155,9 @@ def test_registry_dispatches_optional_adapters(
     assert convert_file_to_ir(sxf_path) == "sxf-result"
     for dracad_path in dracad_paths:
         assert convert_file_to_ir(dracad_path) == "dracad-result"
+    tfas_paths = [tmp_path / f"drawing.{suffix}" for suffix in ("tfs", "TFX", "tft")]
+    for tfas_path in tfas_paths:
+        assert convert_file_to_ir(tfas_path) == "tfas-result"
     assert calls == [
         ("dwg", dwg_path),
         ("dgn", dgn_path),
@@ -160,6 +170,7 @@ def test_registry_dispatches_optional_adapters(
         ("edrw", edrw_path),
         ("sxf", sxf_path),
         *(("dracad", dracad_path) for dracad_path in dracad_paths),
+        *(("tfas", tfas_path) for tfas_path in tfas_paths),
     ]
 
 

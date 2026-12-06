@@ -31,6 +31,7 @@ ADAPTER_PACKAGES = {
     "mi": "ezmi2d",
     "pdf": "pypdfium2",
     "sxf": "ezsxf",
+    "tfas": "eztfas",
 }
 # These adapters require explicit opt-in for licensing/dependency or platform reasons.
 EXPLICIT_EXTRAS = {"idw", "icad", "edrawings", "dracad"}

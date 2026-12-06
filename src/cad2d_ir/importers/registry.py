@@ -41,6 +41,10 @@ _SUFFIX_TO_FORMAT = {
     ".pdf": "pdf",
     ".sfc": "sxf",
     ".sxf": "sxf",
+    # Tfas: the drawing (TFS, or TFX with the wide directory) and the template
+    ".tfs": "tfas",
+    ".tfx": "tfas",
+    ".tft": "tfas",
 }
 
 
@@ -199,5 +203,10 @@ def import_file(
         from cad2d_ir.importers.pdf import convert_pdf_file_to_ir
 
         return convert_pdf_file_to_ir(source_path, options=import_options)
+
+    if normalized_format == "tfas":
+        from cad2d_ir.importers.tfas import convert_tfas_file_to_ir
+
+        return convert_tfas_file_to_ir(source_path, options=import_options)
 
     raise UnsupportedSourceFormatError(f"Unsupported source format: {source_format!r}")

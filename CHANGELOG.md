@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.20.0
+
+- Tfas: new importer for CADWe'll Tfas drawings (`.tfs`, `.tfx`) and templates
+  (`.tft`), `convert_tfas_file_to_ir` / `tfas_document_to_ir`, on `eztfas`
+  (`pip install "cad2d-ir[tfas]"`, also part of `cad2d-ir[all]`). The registry
+  and the CLI know the format as `tfas`, and `source.format` can be `"tfas"`.
+  The drawing of the model layout is converted as Tfas shows it: a sheet
+  becomes a layer, hidden where the sheet was not displayed when the drawing
+  was saved; lines, arcs, circles, polylines, ellipses and texts come from
+  every nesting level of pipes, ducts, placed parts and dimensions; shapes
+  whose outline is stored as not drawn are left out; solid fills become solid
+  `HATCH` entities behind the lines. Colours, line types and line widths are
+  those of the shape or of its Tfas layer, and the shapes of a Tfas layer that
+  was not displayed go to a hidden layer of their own (`eztfas` 0.1.0a3 or
+  later; with 0.1.0a2 every shape takes the defaults). Coordinates are the
+  stored millimetres; the drawing scale and the paper are in
+  `header.metadata.tfas`. Sheets of print layouts, the symbols at the ends of
+  grid lines and fills of building elements are not converted. See "Tfas
+  adapter" in docs/IMPORTERS.md and the `TFAS_*` diagnostics. IR version
+  unchanged.
+
 ## 0.19.3
 
 - DWF: a drawing with many entities is imported faster. The metadata of an

@@ -246,6 +246,28 @@ in `details.count`:
 | `DRACAD_UNITS_ASSUMED_MM` | info | assumed | A DRA-CAD drawing carries no unit; coordinates were taken as millimetres at real size. The drawing scale and the sheet are in `header.metadata.dracad`. |
 | `DRACAD_VIEWPORT_SKIPPED` | warning | skipped | A window of a sheet is left out: its outline is not a rectangle or its view is not usable. |
 
+## Tfas diagnostics
+
+The Tfas adapter (`eztfas`) reports per drawing, with the number of shapes or
+sheets in `details`:
+
+| Code | Severity | Action | Condition |
+| --- | --- | --- | --- |
+| `TFAS_3D_GEOMETRY_SKIPPED` | info | skipped | Vertex lists of the 3D model of pipes, ducts and parts are not part of the 2D drawing and are left out. |
+| `TFAS_ATTRIBUTES_DEFAULTED` | info | assumed | Shapes carry no colour or no line type of their own and their Tfas layer names none either; Tfas chooses these as it draws. They take the default colour and a continuous line. `details` has the counts. |
+| `TFAS_ENTITY_CONVERSION_FAILED` | error | skipped | A shape could not be converted (non-strict mode); it was skipped. |
+| `TFAS_HIDDEN_LAYERS` | info | normalized | Shapes on Tfas layers that were not displayed when the drawing was saved are on hidden layers named `sheet / layer`. `details.layers` lists them. |
+| `TFAS_HIDDEN_SHAPES_SKIPPED` | info | skipped | Shapes whose outline is stored as not drawn (construction geometry, other representations of a part, joined ends of pipes and ducts) are left out, as Tfas does not draw them. |
+| `TFAS_LAYOUT_SHEETS_SKIPPED` | warning | skipped | Sheets of print layouts, which show the model through windows, are left out; only the model layout is converted. `details.sheets` lists their names. |
+| `TFAS_LINETYPE_PATTERN_UNKNOWN` | info | approximated | Line types whose dash pattern is not known are drawn as continuous lines. `details.linetypes` has the number of shapes by line type. |
+| `TFAS_PARTIAL_READ` | warning | skipped | `eztfas` could not read every part of the drawing: whole sheets, or shapes of kinds it does not read. They are left out; `details` has the counts. |
+| `TFAS_POINTS_SKIPPED` | info | skipped | Points, which mark reference positions of figures such as dimensions, are left out. |
+| `TFAS_SHEETS_AS_LAYERS` | info | normalized | The sheets of the model layout became layers named after the sheets; a sheet that was not displayed when the drawing was saved is a hidden layer. The drawing scale and the paper are in `header.metadata.tfas`. |
+| `TFAS_SHEET_LAYOUT_UNKNOWN` | warning | assumed | The layout a sheet belongs to could not be read; the sheet was taken as a sheet of the model layout. |
+| `TFAS_STYLES_UNAVAILABLE` | warning | assumed | The installed `eztfas` does not report colours, line types, line widths and the state of Tfas layers (0.1.0a3 or later does); every shape takes the default colour and a continuous line, and shapes of hidden Tfas layers are drawn. |
+| `TFAS_TEXT_ANCHOR_UNKNOWN` | info | assumed | A text has an alignment that is not identified; its insertion point was taken as the lower left corner. `details.codes` has the stored codes. |
+| `TFAS_TEXT_VERTICAL_IGNORED` | info | normalized | A text in a font for vertical writing is laid out horizontally. |
+
 ## HP-GL diagnostics
 
 | Code | Severity | Action | Condition |

@@ -441,6 +441,41 @@ and a white fill hides what is drawn before it. `source.metadata.dracad`
 records the `ezdracad` read report (completeness and the counts of decoded and
 undecoded object kinds).
 
+## Tfas drawings
+
+A Tfas drawing imports with `source.format` `"tfas"`, coordinates in
+millimetres as the file stores them (millimetres on paper multiplied by the
+drawing scale) and `header.metadata.tfas`:
+
+```json
+{
+  "paper_scale": 50.0,
+  "paper": {"width_mm": 420.0, "height_mm": 297.0, "extent": [0.0, 0.0, 21000.0, 14850.0]},
+  "discipline": "衛生",
+  "sheets": [
+    {"name": "衛生", "layout": "model", "displayed": true, "editable": true, "current": true, "layer": "衛生"},
+    {"name": "印刷", "layout": "print", "displayed": true, "editable": true, "current": false}
+  ]
+}
+```
+
+`paper_scale` is the drawing scale denominator and `paper.extent` the paper in
+drawing coordinates (`[x0, y0, x1, y1]`), so a consumer that writes the drawing
+to a sheet-based format divides the coordinates by `paper_scale` and uses
+`paper` as the sheet. Both are absent when the drawing does not state them.
+`sheets` lists every sheet of the file in its order: `layout` is `model`,
+`print` or `unknown`, `layer` the IR layer of a sheet that was converted, and
+`scale` the scale denominator of a sheet that has one of its own (its shapes
+are still in the coordinates of the drawing). The layer of a sheet has
+`metadata.tfas.sheet`, the index into this list; a hidden layer for the shapes
+of a Tfas layer that was not displayed also has `metadata.tfas.layer`.
+Line-type patterns are millimetres on paper: `header.linetype_scale` is
+`paper_scale`. A solid `HATCH` that is the fill of a polygon has
+`metadata.tfas.fill` set, with or without `entity_provenance`.
+`source.version` is the build number in the file header and
+`source.metadata.tfas` records the `eztfas` version, the storage layout and
+whether everything was read (`complete`).
+
 ## Current conversion limitations
 
 - `constraints` are IR-only metadata today and are omitted on DXF export.

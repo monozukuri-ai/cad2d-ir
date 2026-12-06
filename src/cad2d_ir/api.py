@@ -724,6 +724,42 @@ def convert_sxf_file_to_ir(
     )
 
 
+def convert_tfas_file_to_ir(
+    path: str | Path,
+    *,
+    ir_version: str = CURRENT_IR_VERSION,
+    validate: bool = True,
+    strict: bool = True,
+    entity_provenance: bool = True,
+    limits: Any = None,
+    source_name: str | None = None,
+) -> ImportResult:
+    """Convert a Tfas drawing (TFS, TFX) or template (TFT) directly to IR.
+
+    Requires the ``tfas`` extra (``eztfas``). The sheets of the model layout
+    become layers, hidden where the sheet was not displayed when the drawing
+    was saved; sheets of print layouts are left out. Coordinates are the stored
+    drawing coordinates in millimetres; the drawing scale and the paper are in
+    ``header.metadata.tfas``. ``limits`` is an ``eztfas.ParseLimits``; by
+    default the budgets are raised above ``eztfas``'s so that production-size
+    drawings read. ``source_name`` is the name the drawing has for its user
+    when ``path`` is a copy under another name.
+    """
+    from cad2d_ir.importers.tfas import convert_tfas_file_to_ir as import_tfas
+
+    return import_tfas(
+        path,
+        options=ImportOptions(
+            ir_version=ir_version,
+            validate=validate,
+            strict=strict,
+            entity_provenance=entity_provenance,
+        ),
+        limits=limits,
+        source_name=source_name,
+    )
+
+
 def convert_ir_to_dxf_text(
     document: dict[str, Any],
     *,

@@ -6,7 +6,7 @@ Use `cad2d_ir.api` for file imports and diagnostic-aware DXF export.
 
 ### `convert_file_to_ir(path, *, source_format="auto", ir_version="0.2.0", validate=True, strict=True, curve_segments=96, encoding="auto")`
 
-Dispatches to the DXF, DWG, DGN, DRA-CAD, DWF/DWFx, EXB, IDW, JWW, JWS, MI/BI, PDF, or SXF adapter and returns
+Dispatches to the DXF, DWG, DGN, DRA-CAD, DWF/DWFx, EXB, IDW, JWW, JWS, MI/BI, PDF, SXF, or Tfas adapter and returns
 `ImportResult`:
 
 - `document`: imported IR document
@@ -48,6 +48,7 @@ Format-specific helpers are also public:
 - `convert_mi_file_to_ir(path, *, encoding="auto", ...)`
 - `convert_pdf_file_to_ir(path, *, pages=None, scale="auto", embed_images=False, rebuild_dashes=True, infer_layers=True, ...)`
 - `convert_sxf_file_to_ir(path, ...)`
+- `convert_tfas_file_to_ir(path, *, entity_provenance=True, limits=None, source_name=None, ...)` (CADWe'll Tfas TFS / TFX / TFT, `eztfas`)
 - `convert_dxf_text_to_ir(dxf_text, ...)`
 
 PDF import reads page objects through PDFium (`cad2d-ir[pdf]`). `pages` selects
@@ -77,6 +78,14 @@ dimensions, leaders and hatches are converted from the geometry DRA-CAD saved
 for them. Text fields print what the drawing says; `source_name` is the file
 name they print when `path` is a copy under another name. Sheets of the
 drawing are `layouts` (see "DRA-CAD adapter" in docs/IMPORTERS.md).
+
+Tfas import reads TFS and TFX drawings and TFT templates through `eztfas`
+(`cad2d-ir[tfas]`) with raised resource budgets; `limits` takes an
+`eztfas.ParseLimits`. The sheets of the model layout become layers, hidden
+where the sheet was not displayed when the drawing was saved, and sheets of
+print layouts are left out. Coordinates are the stored drawing coordinates in
+millimetres; the drawing scale and the paper are in `header.metadata.tfas`
+(see "Tfas adapter" in docs/IMPORTERS.md).
 
 `DxfToIrResult` contains `document`, `diagnostics`,
 `warnings`, and an `encoding` convenience property for file input.

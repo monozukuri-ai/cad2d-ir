@@ -25,6 +25,7 @@ The registry in `cad2d_ir.importers.registry` currently dispatches:
 | SXF | `.sxf`, `.sfc`, `.p21` | implemented | `ezsxf>=0.2,<0.4` |
 | ICD (iCAD SX) | `.icd` | implemented (2D drawing area) | `icadkit>=0.3.10,<0.4` |
 | DRA-CAD | `.mpz`, `.mps`, `.mpx`, `.mpuw` | implemented (2D, as drawn) | `ezdracad>=0.1.0a5,<0.2` |
+| Tfas | `.tfs`, `.tfx`, `.tft` | implemented (model layout, as drawn) | `eztfas>=0.1.0a2,<0.2` |
 
 ## JWW vertical slice
 
@@ -851,3 +852,72 @@ from in `source` and its stored attribute numbers in `metadata.dracad`.
 The fixtures in `tests/data/dracad` are `ezdracad`'s independently authored
 payloads; drawings saved by DRA-CAD are run from a local directory through
 `CAD2D_IR_DRACAD_FIXTURES`.
+
+## Tfas adapter
+
+`convert_tfas_file_to_ir` / `tfas_document_to_ir` read a CADWe'll Tfas drawing
+(TFS, TFX) or template (TFT) through `eztfas` (`cad2d-ir[tfas]`). The file is
+identified by content. The resource budgets are raised above `eztfas`'s
+defaults (`cad2d_ir.importers.tfas.DEFAULT_PARSE_LIMITS`); pass `limits` to set
+your own. Sheets and shapes `eztfas` does not read are counted in
+`TFAS_PARTIAL_READ`.
+
+A Tfas drawing is a stack of sheets. The sheets belong to layouts: the model,
+and print layouts that show the model through windows. The adapter converts
+the drawing of the model layout, as Tfas shows it:
+
+| Tfas source | IR mapping | Notes |
+| --- | --- | --- |
+| sheet of the model layout | layer named after the sheet | a sheet that was not displayed when the drawing was saved is a hidden layer (`TFAS_SHEETS_AS_LAYERS`); a sheet without a name is `Sheet<n>`, and a name used twice gets ` (2)` |
+| sheet of a print layout | not converted | `TFAS_LAYOUT_SHEETS_SKIPPED` lists the names |
+| line | `LINE` | from every nesting level of a figure: pipes, ducts, placed parts, dimensions |
+| arc | `ARC` | counter-clockwise from its start point to its end point |
+| circle | `CIRCLE` | |
+| polyline, polygon | `LWPOLYLINE` | |
+| ellipse, elliptical arc | `ELLIPSE` | the longer axis first |
+| text | `TEXT`, or `MTEXT` for several lines | `height` is the height of a character cell; a cell that is not square becomes `width_factor`. A size given on paper is multiplied by the drawing scale. The font is a text style |
+| solid fill of a polygon | solid `HATCH` | `#RRGGBB`; `metadata.tfas.fill` is `true`. All fills come first in `entities`: Tfas paints them behind the lines of every sheet |
+| shape whose outline is stored as not drawn | not converted | construction geometry, another representation of a part, the end of a pipe or duct that continues in the next part (`TFAS_HIDDEN_SHAPES_SKIPPED`) |
+| point | not converted | a point marks a reference position of a figure (`TFAS_POINTS_SKIPPED`) |
+| vertex list of the 3D model | not converted | `TFAS_3D_GEOMETRY_SKIPPED` |
+
+Coordinates are the ones the file stores, in millimetres: millimetres on
+paper multiplied by the drawing scale, for every sheet. `header.metadata.tfas`
+has the drawing scale (`paper_scale`, 50 for 1:50), the paper (`paper`, with
+its size in millimetres and its `extent` in drawing coordinates), the
+discipline the drawing was saved in and the list of all sheets with their
+layout and state.
+
+Tfas has layers of its own inside a sheet. With `entity_provenance`,
+`metadata.tfas.layer` of an entity is the name of its Tfas layer. The shapes
+of a Tfas layer that was not displayed when the drawing was saved go to a
+hidden layer named `sheet / layer` (`TFAS_HIDDEN_LAYERS`).
+
+A shape has the colour, the line type and the line width it carries itself or
+takes from its Tfas layer. An indexed colour is an ACI number and a colour
+given as red, green and blue is `#RRGGBB`; a black line is ACI 7, the colour
+that contrasts with the background. Where neither the shape nor its layer
+names a value, Tfas chooses one as it draws; such an entity has no `color` or
+`linetype` and takes the defaults of the IR layer, colour 7 and a continuous
+line (`TFAS_ATTRIBUTES_DEFAULTED`). Line widths are millimetres on paper.
+
+Line types are named after the DXF line types of the same look: `DASHED`,
+`HIDDEN`, `CENTER2`, `PHANTOM2`, `DASHED2`, `CENTER`, `HIDDEN2` and `ZIGZAG`.
+Their dash and gap lengths are millimetres on paper (`header.linetype_scale`
+is the drawing scale) and are approximate. A zigzag line and a line type
+whose pattern is not known (`TFAS_LINETYPE_PATTERN_UNKNOWN`) have no pattern
+and are drawn as continuous lines.
+
+The insertion point of a text is its lower left corner, the middle or the
+right end of its lower edge, its centre or its upper left corner, as the file
+says. An alignment that is not identified is taken as the lower left corner
+(`TFAS_TEXT_ANCHOR_UNKNOWN`). A text in a font for vertical writing is laid
+out horizontally (`TFAS_TEXT_VERTICAL_IGNORED`).
+
+Colours, line types, line widths and Tfas layers need `eztfas` 0.1.0a3 or
+later. With `eztfas` 0.1.0a2 the geometry and the texts are the same, every
+shape takes the defaults of its layer and the shapes of hidden Tfas layers are
+drawn (`TFAS_STYLES_UNAVAILABLE`).
+
+Not converted: the symbols at the ends of grid lines, fills of building
+elements, and the sheets of print layouts with their windows onto the model.
