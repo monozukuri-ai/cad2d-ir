@@ -385,7 +385,7 @@ def test_saved_display_maps_to_ir_with_centimeter_scaling() -> None:
     assert dashed[0]["lineweight_mm"] == pytest.approx(0.5)
     assert document["tables"]["linetypes"][dashed[0]["linetype"]][
         "pattern_mm"
-    ] == pytest.approx([4.56, 1.14])
+    ] == pytest.approx([4.56, -1.14])
     assert document["tables"]["layers"]["Visible (ANSI)"] == {
         "linetype": "CONTINUOUS",
         "plot": True,
@@ -726,6 +726,52 @@ def test_strict_mode_raises_and_lenient_mode_skips_malformed_items() -> None:
     assert len(failed) == 1
     assert failed[0].source_kind == "curve"
     assert result.statistics["skipped_entity_counts"] == {"curve": 1}
+
+
+def test_dash_sequences_follow_the_dxf_sign_convention() -> None:
+    """A stored sequence is dash, gap, dash, gap; a dash of zero length is a dot."""
+    line = {"points": [[1, 1, 0], [5, 3, 0]]}
+    document = _document(
+        [
+            _sheet(
+                [
+                    _item(0, "polyline", line, dash=[0.3, 0.075, 0.0, 0.075]),
+                    _item(1, "polyline", line, dash=[0.3, 0.075, 0.0, 0.075]),
+                    _item(2, "polyline", line, dash=[0.6, 0.1]),
+                ]
+            )
+        ]
+    )
+    result = idw_document_to_ir(document)
+    lines = _by_kind(result.document["entities"], "LINE")
+    linetypes = result.document["tables"]["linetypes"]
+    assert lines[0]["linetype"] == lines[1]["linetype"] != lines[2]["linetype"]
+    assert linetypes[lines[0]["linetype"]]["pattern_mm"] == pytest.approx(
+        [3.0, -0.75, 0.0, -0.75]
+    )
+    assert linetypes[lines[2]["linetype"]]["pattern_mm"] == pytest.approx([6.0, -1.0])
+    validate_ir(result.document)
+
+
+@pytest.mark.parametrize(
+    ("dash", "reason"),
+    [
+        ([0.3, 0.0], "dash gaps must be positive"),
+        ([0.3, -0.1], "dash gaps must be positive"),
+        ([-0.3, 0.1], "dash lengths must not be negative"),
+        ([0.3, "0.1"], "dash entries must be numbers"),
+    ],
+)
+def test_malformed_dash_sequences_are_not_guessed(dash: list[Any], reason: str) -> None:
+    document = _document(
+        [_sheet([_item(0, "polyline", {"points": [[1, 1, 0], [5, 3, 0]]}, dash=dash)])]
+    )
+    with pytest.raises(ImporterError, match=reason):
+        idw_document_to_ir(document)
+    result = idw_document_to_ir(document, options=ImportOptions(strict=False))
+    assert result.document["entities"] == []
+    failed = [d for d in result.diagnostics if d.code == "IDW_ENTITY_CONVERSION_FAILED"]
+    assert len(failed) == 1
 
 
 def test_entity_provenance_can_be_omitted() -> None:

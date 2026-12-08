@@ -939,14 +939,26 @@ def _emit(entity: dict[str, Any], context: _ConversionContext) -> dict[str, Any]
 
 
 def _register_linetype(dash: Any, frame: _Frame, context: _ConversionContext) -> str:
+    """The linetype of a stored dash sequence.
+
+    inventor-kit gives the lengths in turn, a dash first and then the gap
+    after it. ``pattern_mm`` follows the DXF sign convention (positive = dash,
+    negative = gap, 0 = dot), so every gap is negated; a dash of zero length
+    is a dot and stays zero.
+    """
     values: list[float] = []
-    for raw in dash or ():
+    for index, raw in enumerate(dash or ()):
         if isinstance(raw, bool) or not isinstance(raw, (int, float)):
             raise ValueError("dash entries must be numbers")
         value = frame.length(raw)
-        if value <= 0.0:
-            raise ValueError("dash entries must be positive")
-        values.append(value)
+        if index % 2:
+            if value <= 0.0:
+                raise ValueError("dash gaps must be positive")
+            values.append(-value)
+        else:
+            if value < 0.0:
+                raise ValueError("dash lengths must not be negative")
+            values.append(value)
     context.linetypes.setdefault(
         "CONTINUOUS", {"description": "Continuous", "pattern_mm": []}
     )

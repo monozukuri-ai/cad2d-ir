@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.20.2
+
+- IDW: stored dash sequences are written to `tables.linetypes.*.pattern_mm`
+  in the sign convention of that table (positive = dash, negative = gap,
+  0 = dot). The importer copied the alternating dash and gap lengths as they
+  are stored, all positive, which a DXF or DWG written from the IR declares
+  as dashes without gaps. A dash of zero length, which inventor-kit 0.11.6
+  delivers for the dots of a dotted line, is kept as a dot; the element used
+  to fail with `IDW_ENTITY_CONVERSION_FAILED`. A gap that is not positive and
+  a negative dash are still rejected.
+
 ## 0.20.1
 
 - DXF: a file whose line breaks were doubled is read. A carriage return
