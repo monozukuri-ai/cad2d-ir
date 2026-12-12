@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.21.0
+
+- DWG, DXF: the 3D side channel (`keep_3d=True`) hands over the ACIS data of
+  3DSOLID, REGION, BODY and surface entities as the drawing stores it, in a
+  new list `solids` (and `blocks[name]["solids"]`): `{"id": null, "layer",
+  "source_id", "kind", "format", "data"}` with the format `"sat"` (text) or
+  `"sab"` (binary). The data is not interpreted here; an ACIS reader turns it
+  into a shape. From a DXF file it is the text of the entity with the
+  character substitution undone, or the binary data of the `ACDSDATA` section
+  (2013 format and later). From a DWG file it is what `Document.acis_data()`
+  of ezdwg 0.24 returns; with an older ezdwg `solids` is empty and nothing
+  else changes. The entities stay counted in `unsupported` and in
+  `stats.unsupported` as before, `keep_3d="stats"` does not read the data, and
+  the IR document and its diagnostics are unchanged.
+- DWG: with ezdwg 0.24 or later, surface entities (`SURFACE`,
+  `EXTRUDEDSURFACE` and the other surface types) are counted in the
+  `unsupported` list of the 3D side channel. ezdwg did not list them before.
+
 ## 0.20.2
 
 - IDW: stored dash sequences are written to `tables.linetypes.*.pattern_mm`

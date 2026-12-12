@@ -1,0 +1,692 @@
+  0
+SECTION
+  2
+HEADER
+  9
+$ACADVER
+  1
+AC1015
+  9
+$INSUNITS
+ 70
+     1
+  0
+ENDSEC
+  0
+SECTION
+  2
+ENTITIES
+  0
+3DSOLID
+  5
+D65
+330
+1F
+100
+AcDbEntity
+  8
+0
+100
+AcDbModelerGeometry
+ 70
+     1
+  1
+koo nnm n o         
+  1
+ni ^ *+0;:,4 ^ *+0\^ [ mo ^ LR mloqhqoqijjlj QK o  
+  1
+mjqlfffffffffffffgjg fqfffffffffffffffjkh:roh nqooooooooooooooooli:rno 
+  1
+=0;& {rn {n {rn {m |
+  1
+3*2/ {rn {rn {l {o |
+  1
++->1,90-2 {rn n o o o n o o o n nhqhhihmjkifgmlhjflk rmmoqgjonmmiiohnjfmjl mqj n 10@-0+>+: 10@-:93:<+ 10@,7:>- |
+  1
+,7:33 {rn {rn {rn {k {rn {n |
+  1
+9><: {j {i {h {l {rn {g 90-(>-; ,6183: |
+  1
+/:-,*=:1+r><>;L036;W6,+0-&r>++-6= {rn {rn {rn {k n l n o |
+  1
+9><: {f {no {nn {l {rn {nm -:):-,:; ,6183: |
+  1
+300/ {rn {rn {nl {k |
+  1
+/3>1:r,*-9><: {rn o o mqj o o n n o o 90-(>-;@) V V V V |
+  1
+/:-,*=:1+r><>;L036;W6,+0-&r>++-6= {rn {rn {rn {i n l m o |
+  1
+9><: {nk {nj {ni {l {rn {nh -:):-,:; ,6183: |
+  1
+300/ {rn {rn {ng {i |
+  1
+/3>1:r,*-9><: {rn o o rmqj o o n n o o 90-(>-;@) V V V V |
+  1
+<0:;8: {rn {nf {mo {mn {mm 90-(>-; {h {rn |
+  1
+/:-,*=:1+r><>;L036;W6,+0-&r>++-6= {rn {rn {rn {no n l l o |
+  1
+9><: {ml {mk {mj {l {rn {mi -:):-,:; ,6183: |
+  1
+300/ {rn {rn {mh {no |
+  1
+/3>1:r,*-9><: {rn o rmqj o o n ro ro o n 90-(>-;@) V V V V |
+  1
+<0:;8: {rn {mg {mf {lo {ln 90-(>-; {nn {rn |
+  1
+<0:;8: {rn {lm {nl {ll {lk 90-(>-; {h {rn |
+  1
+<0:;8: {rn {nl {lm {lj {li 90-(>-; {h {rn |
+  1
+<0:;8: {rn {lh {lg {nl {mm -:):-,:; {lf {rn |
+  1
+:;8: {ko {kn {km {mn {kl 90-(>-; |
+  1
+/:-,*=:1+r><>;L036;W6,+0-&r>++-6= {rn {rn {rn {nj n l i o |
+  1
+9><: {kk {kj {ki {l {rn {kh -:):-,:; ,6183: |
+  1
+300/ {rn {rn {kg {nj |
+  1
+/3>1:r,*-9><: {rn rmqj o o n o o o o rn 90-(>-;@) V V V V |
+  1
+<0:;8: {rn {kf {lj {jo {jn 90-(>-; {ni {rn |
+  1
+<0:;8: {rn {jm {ng {kf {jl 90-(>-; {nn {rn |
+  1
+<0:;8: {rn {ng {jm {jk {jj 90-(>-; {nn {rn |
+  1
+<0:;8: {rn {lg {lh {ng {ln -:):-,:; {lf {rn |
+  1
+:;8: {ji {jh {jg {lo {jf 90-(>-; |
+  1
+<0:;8: {rn {mo {nf {io {in 90-(>-; {h {rn |
+  1
+<0:;8: {rn {im {il {nf {lk -:):-,:; {ki {rn |
+  1
+:;8: {ik {km {ij {ll {ii 90-(>-; |
+  1
+<0:;8: {rn {mh {ih {mo {li -:):-,:; {ni {rn |
+  1
+:;8: {ig {if {kn {lj {ho 90-(>-; |
+  1
+<0:;8: {rn {lo {mn {ih {hn 90-(>-; {lf {rn |
+  1
+<0:;8: {rn {mn {lo {im {hm -:):-,:; {lf {rn |
+  1
+300/ {rn {rn {lh {kj |
+  1
+/:-,*=:1+r><>;L036;W6,+0-&r>++-6= {rn {rn {rn {mm n l mk o |
+  1
+):-+:' {hl {mm {hk |
+  1
+):-+:' {hj {mm {hi |
+  1
+,+->687+r<*-): {rn mqj o mqj o n o V V |
+  1
+/:-,*=:1+r><>;L036;W6,+0-&r>++-6= {rn {rn {rn {mk n l nm o |
+  1
+9><: {hh {rn {lf {l {rn {hg -:):-,:; ,6183: |
+  1
+300/ {rn {rn {im {mk |
+  1
+/3>1:r,*-9><: {rn o mqj o o rn o o o rn 90-(>-;@) V V V V |
+  1
+<0:;8: {rn {hf {io {il {go 90-(>-; {mj {rn |
+  1
+<0:;8: {rn {ih {mh {mg {jl -:):-,:; {ni {rn |
+  1
+<0:;8: {rn {io {hf {mh {jn -:):-,:; {mj {rn |
+  1
+:;8: {gn {if {gm {jo {gl 90-(>-; |
+  1
+<0:;8: {rn {mf {mg {hf {gk 90-(>-; {nn {rn |
+  1
+:;8: {gj {jg {gm {kf {gi 90-(>-; |
+  1
+<0:;8: {rn {il {im {mf {jj -:):-,:; {ki {rn |
+  1
+:;8: {gh {gg {jh {jk {gf 90-(>-; |
+  1
+/:-,*=:1+r><>;L036;W6,+0-&r>++-6= {rn {rn {rn {ln n l mn o |
+  1
+):-+:' {fo {ln {fn |
+  1
+):-+:' {fm {hn {fl |
+  1
+,+->687+r<*-): {rn mqj o rmqj o rn o V V |
+  1
+<0:;8: {rn {kg {jo {lm {in -:):-,:; {mj {rn |
+  1
+:;8: {fk {ij {if {io {fj 90-(>-; |
+  1
+<0:;8: {rn {jk {ll {lg {hm 90-(>-; {ki {rn |
+  1
+<0:;8: {rn {ll {jk {kg {go -:):-,:; {ki {rn |
+  1
+/:-,*=:1+r><>;L036;W6,+0-&r>++-6= {rn {rn {rn {lk n l ni o |
+  1
+):-+:' {fi {lk {fh |
+  1
+,+->687+r<*-): {rn o mqj mqj rn o o V V |
+  1
+<0:;8: {rn {lj {kf {lh {hn -:):-,:; {ni {rn |
+  1
+/:-,*=:1+r><>;L036;W6,+0-&r>++-6= {rn {rn {rn {li n l j o |
+  1
+):-+:' {fg {in {ff |
+  1
+,+->687+r<*-): {rn o rmqj mqj n o o V V |
+  1
+:;8: {noo {kn {jg {lh {non 90-(>-; |
+  1
+:;8: {nom {km {jh {lg {nol 90-(>-; |
+  1
+/:-,*=:1+r><>;L036;W6,+0-&r>++-6= {rn {rn {rn {kn n l mj o |
+  1
+/061+ {rn mqj rmqj mqj |
+  1
+/:-,*=:1+r><>;L036;W6,+0-&r>++-6= {rn {rn {rn {km n l mi o |
+  1
+/061+ {rn mqj mqj mqj |
+  1
+/:-,*=:1+r><>;L036;W6,+0-&r>++-6= {rn {rn {rn {kj n l ng o |
+  1
+/3>1:r,*-9><: {rn mqj o o rn o o o ro n 90-(>-;@) V V V V |
+  1
+<0:;8: {rn {jo {kg {jm {gk -:):-,:; {mj {rn |
+  1
+:;8: {nok {ij {gg {il {noj 90-(>-; |
+  1
+/:-,*=:1+r><>;L036;W6,+0-&r>++-6= {rn {rn {rn {jn n l f o |
+  1
+):-+:' {noi {gk {noh |
+  1
+,+->687+r<*-): {rn rmqj rmqj o o o rn V V |
+  1
+:;8: {nog {gm {gg {hf {nof 90-(>-; |
+  1
+/:-,*=:1+r><>;L036;W6,+0-&r>++-6= {rn {rn {rn {jl n l k o |
+  1
+,+->687+r<*-): {rn o rmqj rmqj rn o o V V |
+  1
+/:-,*=:1+r><>;L036;W6,+0-&r>++-6= {rn {rn {rn {jj n l nl o |
+  1
+):-+:' {nno {jj {nnn |
+  1
+,+->687+r<*-): {rn o mqj rmqj n o o V V |
+  1
+/:-,*=:1+r><>;L036;W6,+0-&r>++-6= {rn {rn {rn {jh n l mm o |
+  1
+/061+ {rn mqj mqj rmqj |
+  1
+/:-,*=:1+r><>;L036;W6,+0-&r>++-6= {rn {rn {rn {jg n l mo o |
+  1
+/061+ {rn mqj rmqj rmqj |
+  1
+/:-,*=:1+r><>;L036;W6,+0-&r>++-6= {rn {rn {rn {in n l no o |
+  1
+,+->687+r<*-): {rn rmqj o mqj o rn o V V |
+  1
+/:-,*=:1+r><>;L036;W6,+0-&r>++-6= {rn {rn {rn {ij n l nh o |
+  1
+/061+ {rn rmqj mqj mqj |
+  1
+/:-,*=:1+r><>;L036;W6,+0-&r>++-6= {rn {rn {rn {if n l nn o |
+  1
+/061+ {rn rmqj rmqj mqj |
+  1
+/:-,*=:1+r><>;L036;W6,+0-&r>++-6= {rn {rn {rn {hn n l nf o |
+  1
+,+->687+r<*-): {rn mqj rmqj o o o rn V V |
+  1
+/:-,*=:1+r><>;L036;W6,+0-&r>++-6= {rn {rn {rn {hm n l ml o |
+  1
+,+->687+r<*-): {rn mqj mqj o o o rn V V |
+  1
+/:-,*=:1+r><>;L036;W6,+0-&r>++-6= {rn {rn {rn {go n l nj o |
+  1
+,+->687+r<*-): {rn rmqj mqj o o o rn V V |
+  1
+/:-,*=:1+r><>;L036;W6,+0-&r>++-6= {rn {rn {rn {gm n l g o |
+  1
+/061+ {rn rmqj rmqj rmqj |
+  1
+/:-,*=:1+r><>;L036;W6,+0-&r>++-6= {rn {rn {rn {gk n l h o |
+  1
+,+->687+r<*-): {rn rmqj o rmqj o n o V V |
+  1
+/:-,*=:1+r><>;L036;W6,+0-&r>++-6= {rn {rn {rn {gg n l nk o |
+  1
+/061+ {rn rmqj mqj rmqj |
+1001
+ACAD_OBJECT_CHANGE_GUID
+1070
+     1
+1071
+437334824
+1070
+ -5267
+1070
+-11187
+1070
+   130
+1070
+    77
+1070
+   120
+1070
+   179
+1070
+    54
+1070
+   104
+1070
+   249
+1070
+   231
+  0
+REGION
+  5
+D69
+330
+1F
+100
+AcDbEntity
+  8
+0
+100
+AcDbModelerGeometry
+ 70
+     1
+  1
+koo km n o          
+  1
+ni ^ *+0;:,4 ^ *+0\^ [ mo ^ LR mloqhqoqijjlj QK o  
+  1
+mjqlfffffffffffffgjg fqfffffffffffffffjkh:roh nqooooooooooooooooli:rno 
+  1
+=0;& {rn {n {rn {m |
+  1
+3*2/ {rn {rn {l {o |
+  1
++->1,90-2 {rn n o o o n o o o n njqmhihmjkifgmlhjflk rmmlqljonmmiiohnjfmjl o n 10@-0+>+: 10@-:93:<+ 10@,7:>- |
+  1
+,7:33 {rn {rn {rn {k {rn {n |
+  1
+9><: {rn {rn {j {l {rn {i 90-(>-; ;0*=3: 0*+ |
+  1
+300/ {rn {rn {h {k |
+  1
+/3>1:r,*-9><: {rn fqhjohkoiliifgohoihk mqfiiofkimlglnkifnjh o o o n n o o 90-(>-;@) V V V V |
+  1
+<0:;8: {rn {g {f {rn {no 90-(>-; {j {rn |
+  1
+<0:;8: {rn {nn {h {rn {nm 90-(>-; {j {rn |
+  1
+<0:;8: {rn {h {nl {rn {nk 90-(>-; {j {rn |
+  1
+:;8: {rn {nj {ni {h {nh 90-(>-; |
+  1
+<0:;8: {rn {ng {g {rn {nf 90-(>-; {j {rn |
+  1
+:;8: {rn {ni {mo {g {mn 90-(>-; |
+  1
+<0:;8: {rn {f {mm {rn {ml 90-(>-; {j {rn |
+  1
+:;8: {rn {mk {nj {f {mj 90-(>-; |
+  1
+):-+:' {rn {no {mi |
+  1
+):-+:' {rn {no {mh |
+  1
+,+->687+r<*-): {rn gqkjhlgllkkllmhmjfgl kqlgohhnkmihfnlmifnh o roqjomogklhohkmgfnmjoi roqgikgngikmilggjiggmi o Y o Y lqfohhghknffghlklkif |
+  1
+<0:;8: {rn {mm {nn {rn {mg 90-(>-; {j {rn |
+  1
+:;8: {rn {mo {mf {nn {lo 90-(>-; |
+  1
+):-+:' {rn {nm {ln |
+  1
+,+->687+r<*-): {rn iqkfjlkkljijhnlflfhl nqoonmkkonkjniihmnof o oqfohlkkhijljinjihnmg roqkmolghmflhfogllglgn o Y o Y lqklooohhnnigghkgimg |
+  1
+<0:;8: {rn {nl {ng {rn {lm 90-(>-; {j {rn |
+  1
+:;8: {rn {ll {mk {nl {lk 90-(>-; |
+  1
+):-+:' {rn {ml {lj |
+  1
+,+->687+r<*-): {rn noqnmimklgfmjnkfilgm lqmfflmmiinkikkonjil o roqglfmoljoomflljonnln oqjklgnhjnoglfmkmonlm o Y o Y nqfggimklgfnfimhlnjh |
+  1
+/061+ {rn gqkjhlgllkkllmhmjfgl kqlgohhnkmihfnlmifnh o |
+  1
+/061+ {rn iqkfjlkkljijhnlflfhl nqoonmkkonkjniihmnof o |
+  1
+:;8: {rn {mf {li {ng {lh 90-(>-; |
+  1
+):-+:' {rn {nf {lg |
+  1
+,+->687+r<*-): {rn fqiohjklgfgfolkmfili roqkkoighikjogngjnjkml o oqhimnmlnfnjkmngmffgl oqikhklmoljhkgjgkfggi o Y o Y kqlkffnmhnlhokmgkhgl |
+  1
+/061+ {rn fqiohjklgfgfolkmfili roqkkoighikjogngjnjkml o |
+  1
+:;8: {rn {li {ll {mm {lf 90-(>-; |
+  1
+):-+:' {rn {lm {ko |
+  1
+,+->687+r<*-): {rn gqggjghkjoiiimhghjjl iqlkogfhmglooklmlfgn o oqlhhinmimjgfgkhlggjf roqfmjfiliimhijkhhjfof o Y o Y lqmgkhiihngonnlkjhgh |
+  1
+/061+ {rn noqnmimklgfmjnkfilgm lqmfflmmiinkikkonjil o |
+  1
+):-+:' {rn {mg {kn |
+  1
+,+->687+r<*-): {rn nmqfmmhnlmjfmonijhlh mqlhjjgjnfgkgolijjlk o roqllgnjihfhonllognfig oqfknogfhgljnlinlhmom o Y o Y mqgonoknlokgmkfokfgh |
+  1
+/061+ {rn nmqfmmhnlmjfmonijhlh mqlhjjgjnfgkgolijof o |
+  1
+,+->687+r<*-): {rn nnqfhjjmmnolmioofool jqonninijjlijohmjlli o roqfngjfonimommmmgghll oqlfjmnnkgolfkfjfjigf o Y o Y lqlilkiigfnmjgmlmglg |
+  1
+/061+ {rn gqggjghkjoiiimhghjjl iqlkogfhmglooklmlfgn o |
+  1
+/061+ {rn nnqfhjjmmnolmioofool jqonninijjlijohmjlli o |
+1001
+ACAD_OBJECT_CHANGE_GUID
+1070
+     1
+1071
+990820482
+1070
+ 26093
+1070
+ 24135
+1070
+   133
+1070
+   147
+1070
+   106
+1070
+    54
+1070
+   177
+1070
+    94
+1070
+   121
+1070
+    69
+  0
+3DSOLID
+  5
+D6A
+330
+1F
+100
+AcDbEntity
+  8
+0
+100
+AcDbModelerGeometry
+ 70
+     1
+  1
+koo nnm n o         
+  1
+ni ^ *+0;:,4 ^ *+0\^ [ mo ^ LR mloqhqoqijjlj QK o  
+  1
+mjqlfffffffffffffgjg fqfffffffffffffffjkh:roh nqooooooooooooooooli:rno 
+  1
+=0;& {rn {n {rn {m |
+  1
+3*2/ {rn {rn {l {o |
+  1
++->1,90-2 {rn n o o o n o o o n njqmhihmjkifgmlhjflk rmmlqljonmmiiohnjfmjl o n 10@-0+>+: 10@-:93:<+ 10@,7:>- |
+  1
+,7:33 {rn {rn {rn {k {rn {n |
+  1
+9><: {j {i {h {l {rn {g 90-(>-; ,6183: |
+  1
+/:-,*=:1+r><>;L036;W6,+0-&r>++-6= {rn {rn {rn {k n k m o |
+  1
+9><: {f {no {nn {l {rn {nm 90-(>-; ,6183: |
+  1
+300/ {rn {rn {nl {k |
+  1
+/3>1:r,*-9><: {rn ngqkmhnmnmgjmijogkog kqoojlmhlhmknjjiofni o oqkgfihmgojmkkfjgijlm oqghnfoimhoohfmilnlkf ro roqghnfoimhoohfmilnlkf oqkgfihmgojmkkfjgijlm o 90-(>-;@) V V V V |
+  1
+/:-,*=:1+r><>;L036;W6,+0-&r>++-6= {rn {rn {rn {i n k l o |
+  1
+9><: {nk {nj {ni {l {rn {nh 90-(>-; ,6183: |
+  1
+300/ {rn {rn {ng {i |
+  1
+/3>1:r,*-9><: {rn nhqflknhlfnljnnknjlm nqjkmilkhloljiogfoon o oqfgojkfljgminklnloln roqnfimhmijhlmkngoliil o oqnfimhmijhlmkngoliil oqfgojkfljgminklnloln o 90-(>-;@) V V V V |
+  1
+<0:;8: {rn {nf {mo {mn {mm 90-(>-; {h {rn |
+  1
+/:-,*=:1+r><>;L036;W6,+0-&r>++-6= {rn {rn {rn {no n k k o |
+  1
+9><: {ml {mk {mj {l {rn {mi 90-(>-; ,6183: |
+  1
+300/ {rn {rn {mh {no |
+  1
+/3>1:r,*-9><: {rn njqklfigkfnlkkkmhffi nqmjokkniimnlkkigfkj o oqnnilkoomjgohjolhomj roqfflmofkkllihgihijok o oqfflmofkkllihgihijok oqnnilkoomjgohjolhomj o 90-(>-;@) V V V V |
+  1
+<0:;8: {rn {mg {mf {lo {ln 90-(>-; {nn {rn |
+  1
+<0:;8: {rn {lm {nl {ll {lk 90-(>-; {h {rn |
+  1
+<0:;8: {rn {nl {lm {mg {lj -:):-,:; {h {rn |
+  1
+<0:;8: {rn {lo {li {nl {mm -:):-,:; {lh {rn |
+  1
+:;8: {rn {lg {lf {nl {ko 90-(>-; |
+  1
+/:-,*=:1+r><>;L036;W6,+0-&r>++-6= {rn {rn {rn {nj n k j o |
+  1
+9><: {kn {km {kl {l {rn {kk 90-(>-; ,6183: |
+  1
+300/ {rn {rn {kj {nj |
+  1
+/3>1:r,*-9><: {rn nkqlfofjlmfgjflhngl lqjlmjkfojihjjgiminj o roqfogikhmigoioljknngj roqknhjikjliimkjmjfnhn o oqknhjikjliimkjmjfnhn roqfogikhmigoioljknngj o 90-(>-;@) V V V V |
+  1
+<0:;8: {rn {ki {kh {kg {kf 90-(>-; {ni {rn |
+  1
+<0:;8: {rn {jo {ng {mo {lj 90-(>-; {nn {rn |
+  1
+<0:;8: {rn {ng {jo {ki {jn -:):-,:; {nn {rn |
+  1
+<0:;8: {rn {kg {mn {ng {ln -:):-,:; {lh {rn |
+  1
+:;8: {rn {jm {lg {ng {jl 90-(>-; |
+  1
+<0:;8: {rn {mo {nf {jk {jj -:):-,:; {h {rn |
+  1
+<0:;8: {rn {ji {jh {nf {lk -:):-,:; {kl {rn |
+  1
+:;8: {rn {lf {jg {ll {jf 90-(>-; |
+  1
+:;8: {rn {lg {io {mg {in 90-(>-; |
+  1
+<0:;8: {rn {mn {im {ji {il -:):-,:; {lh {rn |
+  1
+300/ {rn {rn {li {ik |
+  1
+):-+:' {rn {ln {ij |
+  1
+):-+:' {rn {il {ii |
+  1
+,+->687+r<*-): {rn ngqkmhnmnmgjmijogkog kqoojlmhlhmknjjiofni o roqghnfoimhoohfmilomlg oqkgfihmgojmkkfjgjfhh o Y o Y mqjnnjklhgolknimioik |
+  1
+/:-,*=:1+r><>;L036;W6,+0-&r>++-6= {rn {rn {rn {mk n k n o |
+  1
+9><: {ih {ik {ig {l {rn {if 90-(>-; ,6183: |
+  1
+300/ {rn {rn {ji {mk |
+  1
+/3>1:r,*-9><: {rn niqmlhmfojnjioiikjni jqmljnimoioglofhlonf o roqihhfnkfmnmjljlfmkgg oqhljnkolihmlhlnojhif o roqhljnkolihmlhlnojhif roqihhfnkfmnmjljlfmkgg o 90-(>-;@) V V V V |
+  1
+<0:;8: {rn {ho {hn {im {hm 90-(>-; {mj {rn |
+  1
+<0:;8: {rn {hl {mh {mf {jn 90-(>-; {ni {rn |
+  1
+<0:;8: {rn {mh {hl {ho {hk -:):-,:; {ni {rn |
+  1
+<0:;8: {rn {im {lo {mh {kf -:):-,:; {lh {rn |
+  1
+:;8: {rn {hj {jm {mh {hi 90-(>-; |
+  1
+<0:;8: {rn {mf {mg {hh {hg -:):-,:; {nn {rn |
+  1
+:;8: {rn {jm {hf {ki {go 90-(>-; |
+  1
+):-+:' {rn {kf {gn |
+  1
+,+->687+r<*-): {rn nhqflknhlfnljnnknjlm nqjkmilkhloljiogfoon o oqnfimhmijhlmkngoliil oqfgojkfljgminklnloln o Y o Y mqjnnjklhgolknimhlfh |
+  1
+<0:;8: {rn {gm {hh {lm {jj 90-(>-; {ig {rn |
+  1
+:;8: {rn {io {jg {lm {gl 90-(>-; |
+  1
+<0:;8: {rn {gk {ll {li {il 90-(>-; {kl {rn |
+  1
+<0:;8: {rn {ll {gk {gm {gj -:):-,:; {kl {rn |
+  1
+):-+:' {rn {lk {gi |
+  1
+,+->687+r<*-): {rn niqmlhmfojnjioiikjni jqmljnimoioglofhlonf o o o n V V |
+  1
+):-+:' {rn {lj {gh |
+  1
+,+->687+r<*-): {rn ngqkmhnmnmgjmijogkog kqoojlmhlhmknjjiofni o o o n V V |
+  1
+<0:;8: {rn {li {kg {kj {hm -:):-,:; {lh {rn |
+  1
+:;8: {rn {lf {gg {ji {gf 90-(>-; |
+  1
+9><: {fo {rn {lh {l {rn {fn -:):-,:; ,6183: |
+  1
+/061+ {rn ngqkmhnmnmgjmijogkog kqoojlmhlhmknjjiofni o |
+  1
+/061+ {rn niqmlhmfojnjioiikjni jqmljnimoioglofhlonf o |
+  1
+/:-,*=:1+r><>;L036;W6,+0-&r>++-6= {rn {rn {rn {km n k nooooooooo m |
+  1
+300/ {rn {rn {gm {km |
+  1
+/3>1:r,*-9><: {rn niqkgjgkkhgjmgkmmjlh lqnnlmmmfhikfgjfogn kqlgokghnjjnnkjolfmg o o n n o o 90-(>-;@) V V V V |
+  1
+<0:;8: {rn {fm {kj {kh {hk 90-(>-; {mj {rn |
+  1
+<0:;8: {rn {kj {fm {gk {fl -:):-,:; {mj {rn |
+  1
+:;8: {rn {gg {hj {kj {fk 90-(>-; |
+  1
+<0:;8: {rn {kh {ki {fj {fi -:):-,:; {ni {rn |
+  1
+:;8: {rn {hj {fh {ho {fg 90-(>-; |
+  1
+):-+:' {rn {hm {ff |
+  1
+,+->687+r<*-): {rn njqklfigkfnlkkkmhffi nqmjokkniimnlkkigfkj o oqfflmofkkllihgihjlfk oqnnilkoomjgohjoliggi o Y o Y mqjnnjklhgolknimjnhi |
+  1
+<0:;8: {rn {jk {fj {jo {hg 90-(>-; {ig {rn |
+  1
+:;8: {rn {hf {io {jo {noo 90-(>-; |
+  1
+):-+:' {rn {jn {non |
+  1
+,+->687+r<*-): {rn nhqflknhlfnljnnknjlm nqjkmilkhloljiogfoon o o o n V V |
+  1
+/061+ {rn nhqflknhlfnljnnknjlm nqjkmilkhloljiogfoon o |
+  1
+<0:;8: {rn {nom {jk {jh {gj 90-(>-; {ig {rn |
+  1
+,+->687+r<*-): {rn ngqkmhnmnmgjmijogkog kqoojlmhlhmknjjiofni kqlgokghnjjnnkjolfmg roqghnfoimhoohfmilomlg oqkgfihmgojmkkfjgjfhh o V V |
+  1
+<0:;8: {rn {jh {ji {hn {fl 90-(>-; {kl {rn |
+  1
+:;8: {rn {jg {nol {jh {nok 90-(>-; |
+  1
+/061+ {rn niqmlhmfojnjioiikjni jqmljnimoioglofhlonf kqlgokghnjjnnkjolfmg |
+  1
+/061+ {rn ngqkmhnmnmgjmijogkog kqoojlmhlhmknjjiofni kqlgokghnjjnnkjolfmg |
+  1
+):-+:' {rn {il {noj |
+  1
+,+->687+r<*-): {rn niqmlhmfojnjioiikjni jqmljnimoioglofhlonf o roqhljnkolihmlhlnokijf roqihhfnkfmnmjljlfnlhg o Y o Y mqjnnjklhgolknimhlfh |
+  1
+/:-,*=:1+r><>;L036;W6,+0-&r>++-6= {rn {rn {rn {ik n k nooooooooo n |
+  1
+/3>1:r,*-9><: {rn niqkgjgkkhgjmgkmmjlh lqnnlmmmfhikfgjfogn o o o n n o o 90-(>-;@) V V V V |
+  1
+<0:;8: {rn {hn {ho {nom {noi -:):-,:; {mj {rn |
+  1
+:;8: {rn {gg {nol {gk {noh 90-(>-; |
+  1
+,+->687+r<*-): {rn nkqlfofjlmfgjflhngl lqjlmjkfojihjjgiminj o oqknhjikjliimkjmjgini roqfogikhmigoioljkoohj o Y o Y mqjnnjklhgolknimhlfh |
+  1
+<0:;8: {rn {hh {nom {hl {fi 90-(>-; {ig {rn |
+  1
+:;8: {rn {fh {hf {hl {nog 90-(>-; |
+  1
+):-+:' {rn {hk {nof |
+  1
+,+->687+r<*-): {rn njqklfigkfnlkkkmhffi nqmjokkniimnlkkigfkj o o o n V V |
+  1
+/061+ {rn njqklfigkfnlkkkmhffi nqmjokkniimnlkkigfkj o |
+  1
+,+->687+r<*-): {rn nhqflknhlfnljnnknjlm nqjkmilkhloljiogfoon kqlgokghnjjnnkjolfmg oqnfimhmijhlmkngoliil oqfgojkfljgminklnloln o V V |
+  1
+/061+ {rn nhqflknhlfnljnnknjlm nqjkmilkhloljiogfoon kqlgokghnjjnnkjolfmg |
+  1
+<0:;8: {rn {fj {gm {fm {noi 90-(>-; {ig {rn |
+  1
+):-+:' {rn {fl {nno |
+  1
+,+->687+r<*-): {rn niqmlhmfojnjioiikjni jqmljnimoioglofhlonf kqlgokghnjjnnkjolfmg roqhljnkolihmlhlnokijf roqihhfnkfmnmjljlfnlhg o V V |
+  1
+/061+ {rn nkqlfofjlmfgjflhngl lqjlmjkfojihjjgiminj o |
+  1
+:;8: {rn {nol {fh {fm {nnn 90-(>-; |
+  1
+,+->687+r<*-): {rn nkqlfofjlmfgjflhngl lqjlmjkfojihjjgiminj o o o n V V |
+  1
+,+->687+r<*-): {rn njqklfigkfnlkkkmhffi nqmjokkniimnlkkigfkj kqlgokghnjjnnkjolfmg oqfflmofkkllihgihjlfk oqnnilkoomjgohjoliggi o V V |
+  1
+/061+ {rn njqklfigkfnlkkkmhffi nqmjokkniimnlkkigfkj kqlgokghnjjnnkjolfmg |
+  1
+/061+ {rn nkqlfofjlmfgjflhngl lqjlmjkfojihjjgiminj kqlgokghnjjnnkjolfmg |
+  1
+,+->687+r<*-): {rn nkqlfofjlmfgjflhngl lqjlmjkfojihjjgiminj kqlgokghnjjnnkjolfmg oqknhjikjliimkjmjgini roqfogikhmigoioljkoohj o V V |
+1001
+ACAD_OBJECT_CHANGE_GUID
+1070
+     1
+1071
+721363391
+1070
+ -6337
+1070
+-11954
+1070
+   155
+1070
+    46
+1070
+   122
+1070
+    30
+1070
+   101
+1070
+    24
+1070
+   213
+1070
+   149
+  0
+ENDSEC
+  0
+EOF

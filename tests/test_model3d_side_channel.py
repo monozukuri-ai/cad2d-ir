@@ -861,6 +861,473 @@ def test_dwg_file_round_trip_through_ezdwg(tmp_path: Path) -> None:
     assert model3d["stats"]["curves_3d"] == 2
 
 
+# --- ACIS data of solids, regions and surfaces -----------------------------------
+
+_SAT = (
+    "400 0 1 0\n"
+    "7 Unknown 12 ACIS 4.0 NT 24 Thu Jan 01 00:00:00 1970\n"
+    "1 9.9999999999999995e-07 1e-10\n"
+    "body $-1 $1 $-1 $-1 #\n"
+    "lump $-1 $-1 $2 $0 #\n"
+    "shell $-1 $-1 $-1 $3 $-1 $1 #\n"
+)
+
+
+def _acis_dxf_text(text: str) -> list[str]:
+    """Groups 1 and 3 of a DXF entity for SAT text, as AutoCAD writes them: every
+    character from ``!`` to ``~`` mirrored in that range, a space after the caret
+    that stands for ``A``, and a line over 255 characters continued in group 3."""
+    groups: list[str] = []
+    for line in text.splitlines():
+        encoded = "".join(
+            chr(159 - ord(char)) if "!" <= char <= "~" else char for char in line
+        ).replace("^", "^ ")
+        groups += ["1", encoded[:255]]
+        for start in range(255, len(encoded), 255):
+            groups += ["3", encoded[start : start + 255]]
+    return groups
+
+
+class _AcisDocument(_Document):
+    def __init__(self, *args: Any, acis: dict[int, tuple[str, bytes]]) -> None:
+        super().__init__(*args)
+        self._acis = acis
+        self.acis_reads = 0
+
+    def acis_data(self) -> dict[int, tuple[str, bytes]]:
+        self.acis_reads += 1
+        return self._acis
+
+
+def _acis_dwg_entities() -> tuple[list[_Entity], dict[int, tuple[int, int | None]]]:
+    entities = [
+        _Entity("3DSOLID", 13, {**_style()}),
+        _Entity("REGION", 14, {**_style()}),
+        _Entity("BODY", 15, {**_style()}),  # no data in the drawing
+        _Entity("EXTRUDEDSURFACE", 16, {**_style(owner_handle=100)}),
+        _Entity(
+            "INSERT",
+            17,
+            {"insert": (1.0, 2.0, 3.0), "name": "SYMBOL", **_style()},
+        ),
+        _Entity("3DSOLID", 18, {**_style()}),  # paper space
+    ]
+    placements: dict[int, tuple[int, int | None]] = {
+        handle: (2, None) for handle in (13, 14, 15, 17)
+    }
+    placements[16] = (0, 100)
+    placements[18] = (1, None)
+    return entities, placements
+
+
+def test_dwg_side_channel_hands_over_acis_data() -> None:
+    binary = b"ACIS BinaryFile" + bytes(range(40))
+    text = _SAT.replace("\n", "\r\n").encode("ascii")
+    surface = b"ASM BinaryFile4" + bytes(8)
+    acis = {
+        13: ("sab", binary),
+        14: ("sat", text),
+        16: ("sab", surface),
+        18: ("sab", binary),
+        19: ("xml", b"other"),  # not ACIS data: ignored
+    }
+    entities, placements = _acis_dwg_entities()
+    document = _AcisDocument(entities, placements, acis=acis)
+
+    result = dwg_document_to_ir(
+        document,
+        layer_names_by_handle={16: "PARTS"},
+        block_names_by_handle={100: "SYMBOL", 31: "*Model_Space"},
+        options=ImportOptions(keep_3d=True, strict=False),
+    )
+    model3d = result.model3d
+    assert model3d is not None and document.acis_reads == 1
+
+    assert model3d["solids"] == [
+        {
+            "id": None,
+            "layer": "PARTS",
+            "source_id": "0xD",
+            "kind": "3DSOLID",
+            "format": "sab",
+            "data": binary,
+        },
+        {
+            "id": None,
+            "layer": "PARTS",
+            "source_id": "0xE",
+            "kind": "REGION",
+            "format": "sat",
+            "data": text,
+        },
+    ]
+    assert model3d["blocks"]["SYMBOL"]["solids"] == [
+        {
+            "id": None,
+            "layer": "PARTS",
+            "source_id": "0x10",
+            "kind": "EXTRUDEDSURFACE",
+            "format": "sab",
+            "data": surface,
+        }
+    ]
+    # Every such entity stays counted, with or without data
+    assert model3d["unsupported"] == {
+        "3DSOLID": 1,
+        "BODY": 1,
+        "EXTRUDEDSURFACE": 1,
+        "REGION": 1,
+    }
+    assert model3d["stats"]["unsupported"] == 4
+    assert has_3d_content(model3d)
+
+    # The counts alone do not read the data
+    counting = _AcisDocument(entities, placements, acis=acis)
+    counted = dwg_document_to_ir(
+        counting,
+        layer_names_by_handle={16: "PARTS"},
+        block_names_by_handle={100: "SYMBOL", 31: "*Model_Space"},
+        options=ImportOptions(keep_3d="stats", strict=False),
+    )
+    assert counting.acis_reads == 0
+    assert counted.model3d is not None and "solids" not in counted.model3d
+    assert counted.model3d["stats"] == model3d["stats"]
+    assert counted.model3d["unsupported"] == model3d["unsupported"]
+    assert counted.document == result.document
+
+    # Neither does an import without the side channel
+    plain_document = _AcisDocument(entities, placements, acis=acis)
+    plain = dwg_document_to_ir(
+        plain_document,
+        layer_names_by_handle={16: "PARTS"},
+        block_names_by_handle={100: "SYMBOL", 31: "*Model_Space"},
+        options=ImportOptions(strict=False),
+    )
+    assert plain_document.acis_reads == 0 and plain.model3d is None
+    assert plain.document == result.document
+
+
+def test_dwg_side_channel_without_acis_data_only_counts() -> None:
+    """A document that cannot hand the data over (ezdwg before 0.24), or fails to."""
+    entities, placements = _acis_dwg_entities()
+    options = ImportOptions(keep_3d=True, strict=False)
+    names = {100: "SYMBOL", 31: "*Model_Space"}
+
+    older = dwg_document_to_ir(
+        _Document(entities, placements), block_names_by_handle=names, options=options
+    )
+    assert older.model3d is not None
+    assert older.model3d["solids"] == []
+    assert older.model3d["stats"]["unsupported"] == 4
+
+    class _Failing(_Document):
+        def acis_data(self) -> dict[int, tuple[str, bytes]]:
+            raise ValueError("unreadable data store")
+
+    failing = dwg_document_to_ir(
+        _Failing(entities, placements), block_names_by_handle=names, options=options
+    )
+    assert failing.model3d is not None
+    assert failing.model3d["solids"] == []
+    assert failing.model3d["unsupported"] == older.model3d["unsupported"]
+    assert failing.document == older.document
+
+
+def _acis_dxf() -> str:
+    long_line = "point $-1 " + " ".join(["1.25"] * 80) + " #"
+    assert len(long_line) > 255
+    solid_text = _SAT + "Attrib-name $-1 $-1 $0 A^_@ ~!{}|\n" + long_line + "\n"
+    entities = [
+        "0",
+        "3DSOLID",
+        "5",
+        "A1",
+        "100",
+        "AcDbEntity",
+        "8",
+        "PARTS",
+        "100",
+        "AcDbModelerGeometry",
+        "70",
+        "1",
+        *_acis_dxf_text(solid_text),
+        "100",
+        "AcDb3dSolid",
+        # not ACIS text: a group 1 outside of AcDbModelerGeometry
+        "1",
+        "history",
+        # data in ACDSDATA
+        "0",
+        "3DSOLID",
+        "5",
+        "a2",
+        "8",
+        "PARTS",
+        "100",
+        "AcDbModelerGeometry",
+        "290",
+        "1",
+        "2",
+        "{00000000-0000-0000-0000-000000000000}",
+        # no data anywhere
+        "0",
+        "BODY",
+        "5",
+        "A3",
+        "0",
+        "INSERT",
+        "5",
+        "A4",
+        "8",
+        "PARTS",
+        "2",
+        "SYM",
+        "10",
+        "0",
+        "20",
+        "0",
+        "30",
+        "0",
+    ]
+    blocks = [
+        "0",
+        "BLOCK",
+        "5",
+        "B1",
+        "8",
+        "0",
+        "2",
+        "SYM",
+        "70",
+        "0",
+        "10",
+        "0",
+        "20",
+        "0",
+        "30",
+        "0",
+        "0",
+        "REGION",
+        "5",
+        "B2",
+        "100",
+        "AcDbModelerGeometry",
+        *_acis_dxf_text(_SAT),
+        "0",
+        "ENDBLK",
+        "5",
+        "B3",
+    ]
+    binary = (b"ASM BinaryFile4" + bytes(range(256))).hex().upper()
+    acds = [
+        "0",
+        "SECTION",
+        "2",
+        "ACDSDATA",
+        "70",
+        "2",
+        "71",
+        "2",
+        "0",
+        "ACDSSCHEMA",
+        "90",
+        "0",
+        "1",
+        "AcDb3DSolid_ASM_Data",
+        "2",
+        "AcDbDs::ID",
+        "280",
+        "10",
+        "2",
+        "ASM_Data",
+        "280",
+        "15",
+        "0",
+        "ACDSRECORD",
+        "90",
+        "0",
+        "2",
+        "AcDbDs::ID",
+        "280",
+        "10",
+        "320",
+        "A2",
+        "2",
+        "Thumbnail_Data",
+        "280",
+        "15",
+        "94",
+        "4",
+        "310",
+        "89504E47",
+        "0",
+        "ACDSRECORD",
+        "90",
+        "1",
+        "2",
+        "AcDbDs::ID",
+        "280",
+        "10",
+        "320",
+        "A2",
+        "2",
+        "ASM_Data",
+        "280",
+        "15",
+        "94",
+        "271",
+        "310",
+        binary[:254],
+        "310",
+        binary[254:],
+        # an entity that is not in the drawing, and data that is not ACIS
+        "0",
+        "ACDSRECORD",
+        "320",
+        "FF",
+        "2",
+        "ASM_Data",
+        "310",
+        "00112233",
+        "0",
+        "ENDSEC",
+    ]
+    text = _dxf(entities, blocks)
+    return text.replace("0\nEOF\n", "\n".join(acds) + "\n0\nEOF\n")
+
+
+def test_dxf_side_channel_hands_over_acis_data() -> None:
+    result = convert_dxf_text_to_ir(_acis_dxf(), keep_3d=True)
+    model3d = result.model3d
+    assert model3d is not None
+
+    text_solid, stored_solid = model3d["solids"]
+    assert {key: text_solid[key] for key in ("id", "layer", "source_id", "kind", "format")} == {
+        "id": None,
+        "layer": "PARTS",
+        "source_id": "A1",
+        "kind": "3DSOLID",
+        "format": "sat",
+    }
+    lines = text_solid["data"].decode("utf-8").split("\n")
+    assert lines[:6] == _SAT.splitlines()
+    # letters, the caret and the characters at both ends of the range survive
+    assert lines[6] == "Attrib-name $-1 $-1 $0 A^_@ ~!{}|"
+    # a line over 255 characters comes back as one line
+    assert lines[7].startswith("point $-1 1.25 1.25") and lines[7].endswith(" 1.25 #")
+    assert len(lines[7]) > 255
+    assert lines[8:] == [""]
+
+    assert stored_solid == {
+        "id": None,
+        "layer": "PARTS",
+        "source_id": "a2",
+        "kind": "3DSOLID",
+        "format": "sab",
+        "data": b"ASM BinaryFile4" + bytes(range(256)),
+    }
+    (region,) = model3d["blocks"]["SYM"]["solids"]
+    assert region["kind"] == "REGION" and region["source_id"] == "B2"
+    assert region["layer"] is None
+    assert region["data"] == _SAT.encode("ascii")
+
+    assert model3d["unsupported"] == {"3DSOLID": 2, "BODY": 1, "REGION": 1}
+
+    counted = convert_dxf_text_to_ir(_acis_dxf(), keep_3d="stats").model3d
+    assert counted is not None and "solids" not in counted
+    assert counted["stats"] == model3d["stats"]
+    assert counted["unsupported"] == model3d["unsupported"]
+    plain = convert_dxf_text_to_ir(_acis_dxf())
+    assert plain.model3d is None
+    assert json.dumps(plain.document, sort_keys=True) == json.dumps(
+        result.document, sort_keys=True
+    )
+
+
+def test_dxf_acis_text_that_is_not_sat_is_left_out() -> None:
+    entities = ["0", "3DSOLID", "5", "A1", "8", "0", "1", "ACIS", "1", "more"]
+    model3d = convert_dxf_text_to_ir(_dxf(entities), keep_3d=True).model3d
+    assert model3d is not None
+    assert model3d["solids"] == []
+    assert model3d["unsupported"] == {"3DSOLID": 1}
+
+
+_ACIS_SAMPLES = Path(__file__).parent / "data" / "dxf_acis"
+
+
+@pytest.mark.parametrize(
+    ("version", "data_format", "expected"),
+    [
+        # R2000: text of save version 400
+        (
+            "AC1015",
+            "sat",
+            [
+                ("D65", "3DSOLID", 5069, "db14e552c8ff410e", "400 112 1 0"),
+                ("D69", "REGION", 2545, "af6bf686b6a69047", "400 42 1 0"),
+                ("D6A", "3DSOLID", 6820, "737492938adc9285", "400 112 1 0"),
+            ],
+        ),
+        # R2007: text of save version 21200
+        (
+            "AC1021",
+            "sat",
+            [
+                ("D65", "3DSOLID", 6043, "a2401326f4824310", "21200 113 2 26"),
+                ("D69", "REGION", 3130, "377cb842fb42bbbe", "21200 43 2 26"),
+                ("D6A", "3DSOLID", 8144, "aaa5e4f53facf06e", "21200 113 2 26"),
+            ],
+        ),
+        # R2018: binary data in the ACDSDATA section
+        (
+            "AC1032",
+            "sab",
+            [
+                ("D65", "3DSOLID", 7779, "cdaa3548e3ca36b4", "ASM BinaryFile4"),
+                ("D69", "REGION", 2876, "85ad3e5566a259f4", "ACIS BinaryFile"),
+                ("D6A", "3DSOLID", 7489, "75e6dfae107d8ad1", "ASM BinaryFile4"),
+            ],
+        ),
+    ],
+)
+def test_dxf_acis_data_of_autocad_drawings(
+    version: str, data_format: str, expected: list[tuple[str, str, int, str, str]]
+) -> None:
+    """Entities of a public sample drawing; see tests/data/dxf_acis/README.md."""
+    import hashlib
+
+    result = convert_file_to_ir(
+        _ACIS_SAMPLES / f"acadsharp_solids_{version}.dxf", keep_3d=True
+    )
+    model3d = result.model3d
+    assert model3d is not None
+    assert model3d["unsupported"] == {"3DSOLID": 2, "REGION": 1}
+    found = []
+    for solid in model3d["solids"]:
+        assert solid["format"] == data_format and solid["layer"] == "0"
+        data = solid["data"]
+        start = (
+            data.split(b"\n", 1)[0].decode("ascii").strip()
+            if data_format == "sat"
+            else data[:15].decode("ascii")
+        )
+        found.append(
+            (
+                solid["source_id"],
+                solid["kind"],
+                len(data),
+                hashlib.sha256(data).hexdigest()[:16],
+                start,
+            )
+        )
+    assert found == expected
+    if data_format == "sat":
+        for solid in model3d["solids"]:
+            lines = solid["data"].decode("ascii").splitlines()
+            assert any(line.startswith("body $") for line in lines)
+            assert all(line.rstrip().endswith("#") for line in lines[3:])
+
+
 # --- geometry helpers ----------------------------------------------------------
 
 

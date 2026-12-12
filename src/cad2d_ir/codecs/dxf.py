@@ -345,6 +345,12 @@ def _pairs_to_ir(
         # Lenient pairing must not turn arbitrary bytes into an empty drawing.
         raise ValueError("Not a DXF document: no SECTION record found")
 
+    # ACIS data of the 2013 format and later is kept outside the entities
+    acds_pairs = sections.pop("ACDSDATA", [])
+    if model3d is not None and not model3d.stats_only:
+        model3d.set_solid_data(_acds_solid_data(acds_pairs))
+    del acds_pairs
+
     header_variables = _header_variables(sections.get("HEADER", []))
     units = _header_units(header_variables)
     linetype_scale = _header_linetype_scale(header_variables)
@@ -2265,8 +2271,119 @@ def _collect_dxf_model3d_unconverted(
             )
         elif kind in _model3d.UNSUPPORTED_3D_KINDS:
             collector.add_unsupported(kind)
+            if not collector.stats_only:
+                layer = _first_string(pairs, 8) or None
+                text = _acis_text_from_pairs(pairs)
+                if text is not None:
+                    collector.add_solid(
+                        scope,
+                        source_id=source_id,
+                        kind=kind,
+                        layer=layer,
+                        data_format="sat",
+                        data=text.encode("utf-8"),
+                    )
+                else:
+                    collector.add_solid(
+                        scope,
+                        source_id=source_id,
+                        kind=kind,
+                        layer=layer,
+                        handle=_handle_value(source_id),
+                    )
     except (KeyError, TypeError, ValueError, OverflowError, IndexError):
         return
+
+
+def _handle_value(text: str | None) -> int | None:
+    try:
+        return int(text, 16) if text else None
+    except ValueError:
+        return None
+
+
+# AutoCAD writes the ACIS text of an entity with every character from "!" to
+# "~" replaced by its mirror image in that range; a space stays a space.
+_ACIS_TEXT_SUBSTITUTION = {code: 159 - code for code in range(0x21, 0x7F)}
+_SAT_HEADER_LINE = re.compile(r"\s*\d+ +\d+ +\d+ +\d+")
+
+
+def _acis_text_from_pairs(pairs: list[DXFPair]) -> str | None:
+    """SAT text of a 3DSOLID, REGION, BODY or surface record, or ``None``.
+
+    The text is in the groups 1 of the ``AcDbModelerGeometry`` part of the
+    record, one group per line of at most 255 characters; a group 3 continues
+    the line before it. The lines are returned joined by line feeds, with the
+    character substitution undone. A record of the 2013 format or later has no
+    such groups: its data is in the ``ACDSDATA`` section.
+    """
+    lines: list[str] = []
+    inside = not any(
+        code == 100 and value.strip() == "AcDbModelerGeometry" for code, value in pairs
+    )
+    for code, value in pairs:
+        if code == 100:
+            inside = value.strip() == "AcDbModelerGeometry"
+        elif not inside:
+            continue
+        elif code == 1:
+            lines.append(value)
+        elif code == 3 and lines:
+            lines[-1] += value
+    if not lines:
+        return None
+    # A caret starts a control character in a DXF string, so the caret itself
+    # (the substitute of "A") is followed by a space that is not part of the text.
+    decoded = [
+        line.replace("^ ", "^").translate(_ACIS_TEXT_SUBSTITUTION) for line in lines
+    ]
+    if _SAT_HEADER_LINE.match(decoded[0]) is None:
+        return None
+    return "\n".join(decoded) + "\n"
+
+
+def _acds_solid_data(pairs: list[DXFPair]) -> dict[int, tuple[str, bytes]]:
+    """Binary ACIS data of the ``ACDSDATA`` section, by entity handle.
+
+    A drawing of the 2013 format or later keeps the data of its 3DSOLID,
+    REGION, BODY and surface entities in ``ACDSRECORD`` records: the handle of
+    the entity (group 320), then ``ASM_Data`` as binary chunks (group 310).
+    Other records, such as the thumbnail, and data that does not start as
+    binary ACIS data are left out.
+    """
+    result: dict[int, tuple[str, bytes]] = {}
+    handle: int | None = None
+    chunks: list[str] = []
+    in_record = False
+    in_data = False
+
+    def close() -> None:
+        if handle is None or not chunks:
+            return
+        try:
+            data = bytes.fromhex("".join(chunk.strip() for chunk in chunks))
+        except ValueError:
+            return
+        if data.startswith((b"ACIS BinaryFile", b"ASM BinaryFile")):
+            result[handle] = ("sab", data)
+
+    for code, value in pairs:
+        if code == 0:
+            if in_record:
+                close()
+            in_record = value.strip().upper() == "ACDSRECORD"
+            handle, chunks, in_data = None, [], False
+        elif not in_record:
+            continue
+        elif code == 320:
+            handle = _handle_value(value.strip())
+        elif code == 2:
+            in_data = value.strip() == "ASM_Data"
+        elif code == 310 and in_data:
+            chunks.append(value)
+    if in_record:
+        close()
+    return result
 
 
 def _mesh_triangles_from_pairs(pairs: list[DXFPair]) -> list[Any]:

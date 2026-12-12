@@ -166,8 +166,9 @@ handles and retains deterministic `index` values in the entity map.
 
 `convert_file_to_ir("model.dwg", keep_3d=True)` additionally returns the
 geometry DWG/DXF sources had before XY projection (3D polylines, faces, block
-placements, counts of unreadable solids) in `ImportResult.model3d`; the IR
-itself stays two-dimensional. See `docs/IMPORTERS.md`, "3D side channel".
+placements, the ACIS data of solids, regions and surfaces as stored, and their
+counts) in `ImportResult.model3d`; the IR itself stays two-dimensional. See
+`docs/IMPORTERS.md`, "3D side channel".
 
 ## Export behavior
 

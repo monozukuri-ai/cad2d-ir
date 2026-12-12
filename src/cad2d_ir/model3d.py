@@ -9,9 +9,12 @@ document, the three-dimensional geometry they had before projecting:
 - ``faces``: triangles from 3DFACE, SOLID/TRACE, polyface and polygon meshes
   and DXF MESH entities;
 - ``inserts``: block references with their full 3D placement matrix;
-- ``blocks``: the same three lists per block definition, in block space;
-- ``unsupported``: counts of 3D entities nobody could read (3DSOLID, REGION,
-  BODY, surfaces, DWG MESH);
+- ``solids``: the ACIS data of 3DSOLID, REGION, BODY and surface entities, as
+  the drawing stores it (the importers do not interpret it);
+- ``blocks``: the same lists per block definition, in block space;
+- ``unsupported``: counts of 3D entities the importers do not turn into curves
+  or faces (3DSOLID, REGION, BODY, surfaces, DWG MESH), whether or not their
+  data is in ``solids``;
 - ``stats``: totals a caller can decide on without walking the lists
   (``curves_3d`` counts curves that do not lie in a plane parallel to XY,
   ``elevations`` the distinct z levels of the ones that do).
@@ -50,7 +53,9 @@ IDENTITY: Matrix4 = (
     (0.0, 0.0, 0.0, 1.0),
 )
 
-# Source entity kinds that hold 3D geometry no importer can read yet.
+# Source entity kinds whose 3D geometry the importers do not turn into curves
+# or faces. All but MESH (of a DWG file) consist of ACIS data, which is handed
+# over as it is stored (``solids``).
 UNSUPPORTED_3D_KINDS = frozenset(
     {
         "3DSOLID",
@@ -589,6 +594,7 @@ class _Scope:
     curves: list[dict[str, Any]] = field(default_factory=list)
     faces: list[dict[str, Any]] = field(default_factory=list)
     inserts: list[dict[str, Any]] = field(default_factory=list)
+    solids: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -633,6 +639,7 @@ class Model3DCollector:
         self._scopes: dict[Any, _Scope] = {}
         self._pending_inserts: list[_PendingInsert] = []
         self._block_base_points: dict[Any, Point3] = {}
+        self._solid_data: dict[int, tuple[str, bytes]] = {}
         self.unsupported: Counter[str] = Counter()
 
     # -- registration --------------------------------------------------------
@@ -767,6 +774,53 @@ class Model3DCollector:
         if count > 0:
             self.unsupported[kind] += int(count)
 
+    def set_solid_data(self, data: Mapping[int, tuple[str, bytes]]) -> None:
+        """ACIS data kept outside the entity records, by entity handle.
+
+        A DXF file of the 2013 format or later keeps it in its ``ACDSDATA``
+        section. :meth:`add_solid` looks a handle up here when it is given no
+        data. Each value is ``(format, data)``.
+        """
+        self._solid_data = dict(data)
+
+    def add_solid(
+        self,
+        scope: Any,
+        *,
+        source_id: str | None,
+        kind: str,
+        layer: str | None,
+        data_format: str | None = None,
+        data: bytes | None = None,
+        handle: int | None = None,
+    ) -> bool:
+        """Keep the ACIS data of one entity; return whether there was any.
+
+        ``data_format`` is ``"sat"`` (text) or ``"sab"`` (binary). Without
+        ``data`` the data registered for ``handle`` with :meth:`set_solid_data`
+        is used. The entity is counted with :meth:`add_unsupported` by the
+        caller either way: the side channel only carries the data.
+        """
+        if self.stats_only:
+            return False
+        if data is None and handle is not None:
+            stored = self._solid_data.get(int(handle))
+            if stored is not None:
+                data_format, data = stored
+        if not data or data_format not in {"sat", "sab"}:
+            return False
+        self._scope(scope).solids.append(
+            {
+                "entity": None,
+                "layer": layer,
+                "source_id": source_id,
+                "kind": kind,
+                "format": data_format,
+                "data": bytes(data),
+            }
+        )
+        return True
+
     # -- output --------------------------------------------------------------
 
     def finalize(
@@ -839,6 +893,14 @@ class Model3DCollector:
                 finished.append(record)
             return finished
 
+        def finish_solids(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+            # A solid has no IR entity: its layer is the one the importer named.
+            finished: list[dict[str, Any]] = []
+            for item in items:
+                item.pop("entity", None)
+                finished.append({"id": None, **item})
+            return finished
+
         model_scope = self._scopes.get(None, _Scope())
         blocks: dict[str, dict[str, Any]] = {}
         for key, scope in self._scopes.items():
@@ -848,6 +910,7 @@ class Model3DCollector:
                 "curves": finish(scope.curves),
                 "faces": finish(scope.faces),
                 "inserts": finish(scope.inserts),
+                "solids": finish_solids(scope.solids),
             }
         for key, base in self._block_base_points.items():
             name = block_name_of(key)
@@ -857,6 +920,7 @@ class Model3DCollector:
         curves = finish(model_scope.curves)
         faces = finish(model_scope.faces)
         inserts = finish(model_scope.inserts)
+        solids = finish_solids(model_scope.solids)
         all_curves = curves + [
             curve for block in blocks.values() for curve in block["curves"]
         ]
@@ -896,11 +960,13 @@ class Model3DCollector:
             "curves": curves,
             "faces": faces,
             "inserts": inserts,
+            "solids": solids,
             "blocks": blocks,
             "unsupported": dict(sorted(self.unsupported.items())),
             "stats": stats,
         }
         self._scopes.clear()
+        self._solid_data = {}
         return result
 
 

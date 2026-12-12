@@ -606,10 +606,22 @@ The dictionary (`cad2d_ir.model3d.SIDE_CHANNEL_VERSION == 1`) holds:
   row-major world placement (`OCS · T(insert) · Rz(rotation) · S(scale) ·
   T(-base_point)`); MINSERT arrays are expanded into one record per cell
   (`"cell": [column, row]`).
-- `blocks`: the same three lists for every block definition, in block space,
+- `solids`: `{"id": null, "layer", "source_id", "kind", "format", "data"}`, the
+  ACIS data of a 3DSOLID, REGION, BODY or surface entity as the drawing stores
+  it: `format` is `"sat"` (text) or `"sab"` (binary) and `data` is `bytes`.
+  The importers do not interpret the data; an ACIS reader turns it into a
+  shape, in the units of the drawing. `layer` is the layer name of the entity.
+  From a DWG file the data is what ezdwg 0.24 or later hands over
+  (`Document.acis_data()`); with an older ezdwg the list is empty. From a DXF
+  file it is the text of the entity with the character substitution undone
+  (lines joined by line feeds, UTF-8), or the binary data of the `ACDSDATA`
+  section of a drawing of the 2013 format or later. An entity without readable
+  data is not listed.
+- `blocks`: the same lists for every block definition, in block space,
   plus `base_point`, under the IR block name.
-- `unsupported`: counts per source kind of 3D geometry no importer can read
-  (3DSOLID, REGION, BODY, surfaces, DWG MESH).
+- `unsupported`: counts per source kind of the 3D entities the importers do
+  not turn into curves or faces (3DSOLID, REGION, BODY, surfaces, DWG MESH).
+  An entity is counted here whether or not its data is in `solids`.
 - `stats`: `curves_total`, `curves_3d` (curves that do not lie in a plane
   parallel to XY), `elevations` (distinct z levels of the ones that do),
   `faces` (triangles), `faces_3d` (the triangles that are not horizontal: a
@@ -621,11 +633,12 @@ The dictionary (`cad2d_ir.model3d.SIDE_CHANNEL_VERSION == 1`) holds:
   solids, or more than one elevation).
 
 `ImportOptions(keep_3d="stats")` collects the counts only: the side channel is
-then `version`, `units`, `stats_only: true`, `unsupported` and `stats`, without
-the lists. The lists hold every curve of the drawing as points, about as much
-memory as the IR itself, and most drawings are flat; a caller that builds a
-model only for drawings with 3D content can read the counts first and import
-again with `keep_3d=True` when they call for one.
+then `version`, `units`, `stats_only: true`, `unsupported` and `stats`,
+without the lists, and the ACIS data is not read. The lists hold every curve
+of the drawing as points, about as much memory as the IR itself, and most
+drawings are flat; a caller that builds a model only for drawings with 3D
+content can read the counts first and import again with `keep_3d=True` when
+they call for one.
 
 Paper-space entities are not collected. Text, dimensions, hatches, images and
 points are not collected either. Known limits: ezdwg does not expose the

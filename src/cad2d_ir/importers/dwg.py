@@ -92,6 +92,11 @@ class _ConversionContext:
     # ブロック定義のヘッダハンドル、または _MODEL3D_SKIP(ペーパー空間: 集めない)
     model3d: Model3DCollector | None = None
     model3d_scope: Any = None
+    # ACIS data of the 3DSOLID, REGION, BODY and surface entities, by entity
+    # handle: read from the document the first time one of them is met
+    # (``Document.acis_data`` of ezdwg >= 0.24; without it there is none).
+    acis_source: Any = None
+    acis_data: dict[int, tuple[str, bytes]] | None = None
 
     def allocate_id(self) -> str:
         entity_id = f"DWG_E{self.next_entity_number:08d}"
@@ -408,6 +413,7 @@ def dwg_document_to_ir(
             if import_options.keep_3d
             else None
         ),
+        acis_source=dwg_document,
     )
 
     block_names = {
@@ -1003,8 +1009,44 @@ def _collect_model3d(
             )
         elif kind in UNSUPPORTED_3D_KINDS:
             collector.add_unsupported(kind)
+            if not collector.stats_only:
+                payload = _acis_data(context).get(_entity_handle(source_entity))
+                if payload is not None:
+                    layer_handle = _optional_int(dxf.get("layer_handle")) or 0
+                    collector.add_solid(
+                        scope,
+                        source_id=source_id,
+                        kind=kind,
+                        layer=context.layer_names.get(layer_handle),
+                        data_format=payload[0],
+                        data=payload[1],
+                    )
     except (KeyError, TypeError, ValueError, OverflowError, IndexError):
         return
+
+
+def _acis_data(context: _ConversionContext) -> dict[int, tuple[str, bytes]]:
+    """ACIS data of the drawing by entity handle, read once.
+
+    ezdwg hands the data over as the drawing stores it. A document without
+    ``acis_data`` (ezdwg before 0.24, adapters and test doubles) and one whose
+    data cannot be read have none: the entities stay counted as unsupported.
+    """
+    if context.acis_data is None:
+        data: dict[int, tuple[str, bytes]] = {}
+        read = getattr(context.acis_source, "acis_data", None)
+        if callable(read):
+            try:
+                for handle, value in dict(read()).items():
+                    data_format, payload = value
+                    if data_format in {"sat", "sab"} and isinstance(
+                        payload, (bytes, bytearray)
+                    ):
+                        data[int(handle)] = (str(data_format), bytes(payload))
+            except Exception:
+                data = {}
+        context.acis_data = data
+    return context.acis_data
 
 
 def _convert_entity(
