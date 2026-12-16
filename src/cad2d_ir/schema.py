@@ -643,6 +643,7 @@ def _validate_source(source: Any, path: str) -> None:
         "jww",
         "jwc",
         "jws",
+        "jwk",
         "mi",
         "pdf",
         "sxf",

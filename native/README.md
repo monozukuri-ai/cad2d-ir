@@ -1,7 +1,7 @@
 # cad2d-ir-native
 
 The native code (Rust) of [`cad2d-ir`](../README.md): a typed form of the IR,
-the **DXF writer** and the **entity conversion of the JWW / JWS importer**.
+the **DXF writer** and the **entity conversion of the JWW / JWS / JWK importer**.
 
 `cad2d-ir` depends on this package and uses it for both. There is no Python
 implementation of either next to it (there was one up to 0.17.22; the two were
@@ -27,7 +27,7 @@ alone: the DXF writer calls back into `cad2d_ir` (see "What stays in Python").
 | Path | What |
 | --- | --- |
 | `crates/cad2d-ir-core` | The typed IR (`Document`, `Entity`, `Shape`, …), the conversion to and from the dynamic form of a `dict`, and the DXF writer (`src/dxf/`: R12 and R2010) |
-| `crates/cad2d-ir-jww` | JWW and JWS entities (`ezjww-core`) to the typed IR |
+| `crates/cad2d-ir-jww` | JWW, JWS and JWK entities (`ezjww-core`) to the typed IR |
 | `crates/cad2d-ir-py` | The Python bindings as a library: `register(module)` adds the functions and classes to an extension module |
 | `src/lib.rs` | The extension module `cad2d_ir_native._core`: `cad2d-ir-py` and nothing else |
 | `python/cad2d_ir_native` | The Python package: the names of the extension module |
@@ -64,6 +64,11 @@ of Python is done there, and the native code asks for it:
   `ezjww.read_document` (`jww_document_to_ir`, JWS symbols, a drawing whose
   strings are UTF-8) is read into the records of `ezjww-core` first
   (`crates/cad2d-ir-py/src/jww_dict.rs`) and converted by the same code.
+- JWK importer: the native code reads the symbol (`parse_jwk`) and turns its
+  records into the records of a drawing with `ezjww-core`
+  (`normalize_jwk_document_with`). The layers with the saved scale, the
+  metadata and the diagnostics about the document are made in
+  `cad2d_ir/importers/jww.py` from what `ParsedJwk` reports.
 
 `cad2d-ir-core/src/num.rs` and `pystr.rs` write numbers and compare strings
 the way Python does (`repr` of a float, `%g`, `sum`, `str.casefold`): the DXF

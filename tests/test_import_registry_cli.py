@@ -14,6 +14,7 @@ def test_detect_source_format_is_case_insensitive() -> None:
     assert detect_source_format("drawing.DXF") == "dxf"
     assert detect_source_format("drawing.JWW") == "jww"
     assert detect_source_format("symbol.JWS") == "jws"
+    assert detect_source_format("symbol.JWK") == "jwk"
     assert detect_source_format("drawing.DWG") == "dwg"
     assert detect_source_format("drawing.DGN") == "dgn"
     assert detect_source_format("drawing.DWF") == "dwf"
@@ -97,6 +98,10 @@ def test_registry_dispatches_optional_adapters(
         calls.append(("jws", path))
         return "jws-result"
 
+    def fake_jwk(path: Path, *, options: object) -> str:
+        calls.append(("jwk", path))
+        return "jwk-result"
+
     def fake_exb(path: Path, *, options: object) -> str:
         calls.append(("exb", path))
         return "exb-result"
@@ -123,6 +128,7 @@ def test_registry_dispatches_optional_adapters(
     monkeypatch.setattr(mi, "convert_mi_file_to_ir", fake_mi)
     monkeypatch.setattr(idw, "convert_idw_file_to_ir", fake_idw)
     monkeypatch.setattr(jww, "convert_jws_file_to_ir", fake_jws)
+    monkeypatch.setattr(jww, "convert_jwk_file_to_ir", fake_jwk)
     monkeypatch.setattr(exb, "convert_exb_file_to_ir", fake_exb)
     monkeypatch.setattr(dracad, "convert_dracad_file_to_ir", fake_dracad)
     monkeypatch.setattr(icad, "convert_icad_file_to_ir", fake_icad)
@@ -136,6 +142,7 @@ def test_registry_dispatches_optional_adapters(
     mi_path = tmp_path / "drawing.mi"
     idw_path = tmp_path / "drawing.idw"
     jws_path = tmp_path / "symbol.jws"
+    jwk_path = tmp_path / "symbol.JWK"
     exb_path = tmp_path / "drawing.exb"
     icd_path = tmp_path / "part.icd"
     edrw_path = tmp_path / "drawing.EDRW"
@@ -149,6 +156,7 @@ def test_registry_dispatches_optional_adapters(
     assert convert_file_to_ir(mi_path) == "mi-result"
     assert convert_file_to_ir(idw_path) == "idw-result"
     assert convert_file_to_ir(jws_path) == "jws-result"
+    assert convert_file_to_ir(jwk_path) == "jwk-result"
     assert convert_file_to_ir(exb_path) == "exb-result"
     assert convert_file_to_ir(icd_path) == "icd-result"
     assert convert_file_to_ir(edrw_path) == "edrw-result"
@@ -165,6 +173,7 @@ def test_registry_dispatches_optional_adapters(
         ("mi", mi_path),
         ("idw", idw_path),
         ("jws", jws_path),
+        ("jwk", jwk_path),
         ("exb", exb_path),
         ("icd", icd_path),
         ("edrw", edrw_path),

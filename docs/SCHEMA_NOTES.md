@@ -370,6 +370,35 @@ by `origin` and applies the scales. There is no paper size, memo or layer
 table; `JWS_DRAWING_SETTINGS_DEFAULTED` records that the layer names and line
 types are generated defaults.
 
+## JWK symbols
+
+A JWK file (a registered symbol of the DOS Jw_cad) imports with
+`source.format` `"jwk"` and no `source.version`. Its records become JWW
+records, so the entities carry the same `metadata.jww` fields as those of a
+JWW drawing or a JWS symbol. The drawing level metadata is
+`header.metadata.jwk`:
+
+```json
+{
+  "profile": "fixed400_basic_v1",
+  "scale_denominator": 50.0,
+  "group_scales": [50.0, 50.0, "... 16 times the saved scale ..."],
+  "record_counts": {"lines": 3, "arcs": 2, "points": 1, "texts": 2},
+  "preview": [62.864697, 45.551552, 0.013851],
+  "coordinate_space": "paper_millimeters",
+  "text_sizing": "stored_baseline"
+}
+```
+
+The file stores model millimetres relative to the registration point. The IR
+has them divided by `scale_denominator`: paper millimetres with the
+registration point at the origin, and the scale on each layer as
+`metadata.jww.group_scale`, so a consumer treats the document like a JWS
+symbol whose 16 layer groups share one scale and whose origin is `[0, 0]`.
+`profile` names the layout the reader accepted. `preview` holds three display
+hints of the symbol list of Jw_cad. `text_sizing` is how text was sized (see
+"JWK registered symbols" in [IMPORTERS.md](IMPORTERS.md)).
+
 ## EXB drawings
 
 A CAXA EXB drawing imports with `source.format` `"exb"`, coordinates in

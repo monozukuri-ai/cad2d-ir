@@ -6,7 +6,7 @@ Use `cad2d_ir.api` for file imports and diagnostic-aware DXF export.
 
 ### `convert_file_to_ir(path, *, source_format="auto", ir_version="0.2.0", validate=True, strict=True, curve_segments=96, encoding="auto")`
 
-Dispatches to the DXF, DWG, DGN, DRA-CAD, DWF/DWFx, EXB, IDW, JWW, JWS, MI/BI, PDF, SXF, or Tfas adapter and returns
+Dispatches to the DXF, DWG, DGN, DRA-CAD, DWF/DWFx, EXB, IDW, JWW, JWS, JWK, MI/BI, PDF, SXF, or Tfas adapter and returns
 `ImportResult`:
 
 - `document`: imported IR document
@@ -45,6 +45,7 @@ Format-specific helpers are also public:
 - `convert_idw_file_to_ir(path, *, entity_provenance=True, ...)`
 - `convert_jww_file_to_ir(path, ...)`
 - `convert_jws_file_to_ir(path, ...)` (Jw_cad registered symbol)
+- `convert_jwk_file_to_ir(path, ..., text_sizing="stored_baseline")` (DOS Jw_cad registered symbol)
 - `convert_mi_file_to_ir(path, *, encoding="auto", ...)`
 - `convert_pdf_file_to_ir(path, *, pages=None, scale="auto", embed_images=False, rebuild_dashes=True, infer_layers=True, ...)`
 - `convert_sxf_file_to_ir(path, ...)`

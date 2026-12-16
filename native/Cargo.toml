@@ -4,7 +4,7 @@ resolver = "2"
 
 [workspace.package]
 # Generated from ../pyproject.toml by scripts/set_version.py; do not edit here.
-version = "0.21.0"
+version = "0.22.0"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/monozukuri-ai/cad2d-ir"
@@ -14,7 +14,7 @@ repository = "https://github.com/monozukuri-ai/cad2d-ir"
 # to this repository. `ezjww` on PyPI of the same version or a later one reads
 # the header in cad2d_ir/importers/jww.py (the floor of the `jww` extra in
 # ../pyproject.toml follows this tag).
-ezjww-core = { git = "https://github.com/monozukuri-ai/ezjww", tag = "v0.7.13" }
+ezjww-core = { git = "https://github.com/monozukuri-ai/ezjww", tag = "v0.8.1" }
 
 [package]
 name = "cad2d-ir-native"

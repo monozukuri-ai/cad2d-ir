@@ -480,6 +480,13 @@ DIAGNOSTIC_CODES: dict[str, DiagnosticCode] = {
     "JWW_UNRESOLVED_BLOCK_REFERENCE": DiagnosticCode(
         "warning", None, "JWW / JWS import", "A referenced JWW block was not resolved."
     ),
+    "JWW_BLOCK_LIST_TRUNCATED": DiagnosticCode(
+        "error",
+        "skipped",
+        "JWW import",
+        "The JWW block definition list ended early; definitions read before the "
+        "error were kept and the image archive after the list was not read.",
+    ),
     "JWW_ENTITY_LIST_TRUNCATED": DiagnosticCode(
         "error",
         "skipped",
@@ -527,6 +534,65 @@ DIAGNOSTIC_CODES: dict[str, DiagnosticCode] = {
         "JWS import",
         "A ^@BM image placement in a symbol refers to a file that a JWS cannot "
         "carry; the IMAGE entity keeps the path in href and has no pixels.",
+    ),
+    "JWK_SYMBOL_COORDINATES": DiagnosticCode(
+        "info",
+        None,
+        "JWK import",
+        "The symbol's model millimetres were divided by the scale saved with it: "
+        "the coordinates are paper millimetres with the registration point at "
+        "the origin. The scale is on every layer and in header.metadata.jwk.",
+    ),
+    "JWK_DRAWING_SETTINGS_DEFAULTED": DiagnosticCode(
+        "info",
+        "normalized",
+        "JWK import",
+        "A JWK symbol stores no layer names, pen palette, line type patterns, "
+        "fonts, text sizes, paper size or memo; layers are named by group and "
+        "layer number, and pens, line types and text presets use the Jw_cad "
+        "defaults.",
+    ),
+    "JWK_TEXT_SIZED_FROM_BASELINE": DiagnosticCode(
+        "info",
+        "normalized",
+        "JWK import",
+        "Text whose stored baseline the Jw_cad reference preset does not span was "
+        "sized from that baseline (details carry the count).",
+    ),
+    "JWK_TEXT_WIDTH_FROM_PRESET": DiagnosticCode(
+        "info",
+        "normalized",
+        "JWK import",
+        "Text ends where the Jw_cad reference preset puts its end, which differs "
+        "from the stored end of its baseline (details carry the count and the "
+        "largest difference).",
+    ),
+    "JWK_IMAGE_REFERENCE_SKIPPED": DiagnosticCode(
+        "warning",
+        "skipped",
+        "JWK import",
+        "A ^@BM image placement in a symbol names a file that a JWK cannot carry "
+        "and was skipped.",
+    ),
+    "JWK_EMPTY_TEXT_SKIPPED": DiagnosticCode(
+        "info",
+        "skipped",
+        "JWK import",
+        "A text record without characters was skipped.",
+    ),
+    "JWK_ATTRIBUTE_UNVERIFIED": DiagnosticCode(
+        "warning",
+        "retained",
+        "JWK import",
+        "The reader kept a value outside the ones it has verified: a pen, line "
+        "style or text preset number (drawn as number 1), or a form of the header "
+        "(info).",
+    ),
+    "JWK_TRAILING_DATA": DiagnosticCode(
+        "warning",
+        "skipped",
+        "JWK import",
+        "Bytes after the declared body of the symbol were skipped.",
     ),
     "DRACAD_UNITS_ASSUMED_MM": DiagnosticCode(
         "info",

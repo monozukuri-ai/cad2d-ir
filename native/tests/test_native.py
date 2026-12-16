@@ -761,6 +761,61 @@ def test_a_file_that_is_no_drawing_is_an_error(tmp_path: Path) -> None:
         import_jww_file(tmp_path / "missing.jww")
 
 
+JWK_FIXTURES = Path(__file__).resolve().parents[2] / "tests" / "data" / "jwk"
+
+
+def test_a_jwk_symbol_is_read_and_converted_by_the_native_code(
+    tmp_path: Path,
+) -> None:
+    from cad2d_ir.importers.jww import convert_jwk_file_to_ir, import_jwk_file
+
+    path = JWK_FIXTURES / "m50.jwk"
+    parsed = native.parse_jwk(str(path), text_sizing="stored_baseline")
+    assert parsed.header() == {
+        "profile_id": "fixed400_basic_v1",
+        "scale_denominator": 50.0,
+        "counts": {"lines": 3, "arcs": 2, "points": 1, "texts": 2},
+        "preview": [62.864697, 45.551552, 0.013851],
+    }
+    assert parsed.entity_counts() == {"ARC": 2, "LINE": 3, "POINT": 1, "TEXT": 2}
+    assert parsed.diagnostics() == []
+    assert parsed.report() == {
+        "source_records": 8,
+        "omitted_image_references": 0,
+        "omitted_empty_texts": 0,
+        "text_endpoints_adjusted": 0,
+        "max_text_endpoint_delta_mm": 0.0,
+        "text_markup_count": 0,
+        "texts_sized_from_baseline": 0,
+    }
+
+    reference = convert_jwk_file_to_ir(path)
+    held = import_jwk_file(path)
+    assert isinstance(held.document, native.NativeDocument)
+    assert held.document.entity_count() == 8
+    assert _dicts(held.diagnostics) == _dicts(reference.diagnostics)
+    assert held.statistics == reference.statistics
+    assert held.document.to_dict() == reference.document
+    # the paper millimetres of the saved scale: 1500 mm at 1/50
+    assert reference.document["entities"][0]["p2"] == [30.0, 0.0]
+
+    # written from native code without the entities becoming dicts
+    diagnostics: list[Any] = []
+    text = cad2d_ir.ir_to_dxf(reference.document, diagnostics=diagnostics)
+    data, rows = held.document.to_dxf_bytes()
+    assert data == cad2d_ir.dxf_text_to_bytes(text)
+    assert rows == _diagnostic_rows(diagnostics)
+
+    with pytest.raises(ValueError, match="text_sizing"):
+        native.parse_jwk(str(path), text_sizing="baseline")
+    broken = tmp_path / "broken.jwk"
+    broken.write_bytes(path.read_bytes()[:500])
+    with pytest.raises(ValueError, match="invalid JWK at byte 500"):
+        native.parse_jwk(str(broken), text_sizing="stored_baseline")
+    with pytest.raises(OSError):
+        native.parse_jwk(str(tmp_path / "missing.jwk"), text_sizing="stored_baseline")
+
+
 needs_samples = pytest.mark.skipif(
     not JWW_FILES, reason="no JWW samples (ezjww/jww_samples)"
 )

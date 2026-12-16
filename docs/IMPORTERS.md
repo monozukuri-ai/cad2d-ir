@@ -127,6 +127,53 @@ version (230, 300) or trailing bytes raise an error with the byte offset
 instead of producing a partial document, so `JWW_ENTITY_LIST_TRUNCATED` does
 not occur for JWS.
 
+## JWK registered symbols
+
+A `.jwk` file is the registered symbol of the DOS Jw_cad (signature
+`jw_cad(c)sym`): lines, arcs (circles, ellipses and their arcs), points and
+text, in model millimetres relative to the registration point, with one saved
+scale. The native code reads the file with `ezjww-core` (0.8.1 or later;
+`parse_jwk` of `cad2d-ir-native`) and turns its records into the records of a
+drawing, which the JWW adapter above converts
+(`convert_jwk_file_to_ir` / `import_jwk_file`). `source.format` and the
+statistics say `jwk`, entity ids are `JWK_E…`, and the shared `JWW_*`
+diagnostics name the format in their messages.
+
+| JWK | IR | Notes |
+| --- | --- | --- |
+| saved scale denominator | `header.metadata.jwk.scale_denominator` / `group_scales`, and `metadata.jww.group_scale` on each layer | one scale for all 16 layer groups |
+| model coordinates and radii | divided by the saved scale | paper millimetres, registration point at the origin (`JWK_SYMBOL_COORDINATES`) |
+| record counts, list preview values | `header.metadata.jwk.record_counts`, `preview` | the preview values are no geometry |
+| layer group and layer of a record | layer `<group>-<layer>` (hexadecimal) | no layer names in the file |
+| pen color, line style, text preset number | `metadata.jww`, with the Jw_cad default palette and line types | a number outside the table is drawn as 1 (`JWK_ATTRIBUTE_UNVERIFIED`) |
+| text baseline and preset number | `TEXT` | see below |
+| `^@BM` image placement | none | `JWK_IMAGE_REFERENCE_SKIPPED` |
+| layer names, pen palette, line type patterns, fonts, text sizes, paper size, memo, version | absent | `JWK_DRAWING_SETTINGS_DEFAULTED`; no `source.version` |
+
+The coordinates are paper millimetres like a JWS symbol's
+(`header.metadata.jwk.coordinate_space` is `"paper_millimeters"`): the real
+size of a length is the coordinate difference times the saved scale. A symbol
+saved at 1/1 is in real millimetres as it is.
+
+A JWK stores a baseline and a preset number for each text, not the cell size
+of the preset: Jw_cad takes that from the drawing the symbol is placed into.
+`text_sizing="stored_baseline"` (the default) keeps the Jw_cad reference
+preset where its width spans the stored baseline, and otherwise scales the
+cell and the spacing of the preset so that the text ends at the stored end
+(`JWK_TEXT_SIZED_FROM_BASELINE`). Symbols registered with other text settings,
+or saved with a scale that differs from the one they were drawn at, are
+legible this way. `text_sizing="reference_presets"` always uses the reference
+presets, as the batch conversion of Jw_cad to JWS does
+(`JWK_TEXT_WIDTH_FROM_PRESET` when an end moves). `header.metadata.jwk.text_sizing`
+records the choice, and `statistics["jwk"]` the counts of the conversion.
+
+The `ezjww` JWK parser is strict about the structure: a truncated body, an
+invalid reference into the string pool or an oversized declaration raises an
+error with the byte offset. Bytes after the declared body are skipped
+(`JWK_TRAILING_DATA`). Blocks, dimensions and solids do not exist in a JWK:
+Jw_cad stores them as lines, arcs, points and text when it registers the
+symbol.
+
 ## DWG adapter
 
 The DWG adapter consumes `ezdwg.read()` and enumerates every entity through `Document.entities().query()` (falling back to `modelspace().query()` on `ezdwg` releases before the placement-aware layouts), then partitions them itself: entities owned by a named block record become block-definition bodies, paper-space entities (layout frames, viewports, title blocks; `entmode == 1` or owned by a `*Paper_Space*` record) become `layouts`, and the rest form the IR modelspace. Low-level public table decoders are used only to recover layer names/colors, linetypes and block-header names.

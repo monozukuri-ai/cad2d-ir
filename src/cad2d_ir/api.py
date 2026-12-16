@@ -335,6 +335,35 @@ def convert_jww_file_to_ir(
     )
 
 
+def convert_jwk_file_to_ir(
+    path: str | Path,
+    *,
+    ir_version: str = CURRENT_IR_VERSION,
+    validate: bool = True,
+    strict: bool = True,
+    curve_segments: int = 96,
+    text_sizing: str = "stored_baseline",
+) -> ImportResult:
+    """Convert a JWK registered symbol (DOS Jw_cad) to IR.
+
+    ``text_sizing`` is ``"stored_baseline"`` (text that the Jw_cad reference
+    preset does not span is sized from its stored baseline) or
+    ``"reference_presets"``.
+    """
+    from cad2d_ir.importers.jww import convert_jwk_file_to_ir as import_jwk
+
+    return import_jwk(
+        path,
+        options=ImportOptions(
+            ir_version=ir_version,
+            validate=validate,
+            strict=strict,
+            curve_segments=curve_segments,
+        ),
+        text_sizing=text_sizing,
+    )
+
+
 def convert_jws_file_to_ir(
     path: str | Path,
     *,

@@ -1,4 +1,4 @@
-"""Native JWW (drawing) and JWS (registered symbol) to CAD 2D IR importer.
+"""Native JWW (drawing) and JWS / JWK (registered symbol) to CAD 2D IR importer.
 
 A JWS file is a symbol saved from a Jw_cad drawing with 図形登録. Its entities
 are the same records as a JWW drawing's, in the paper millimetres of the
@@ -6,6 +6,12 @@ drawing it was registered from, so the entity conversion is shared. Only the
 header differs: a symbol has an insertion origin, the scale denominator of each
 layer group and recorded bounds, but no layer names, pen palette, line type
 patterns, paper size or memo.
+
+A JWK file is the registered symbol of the DOS Jw_cad: lines, arcs, points and
+text in model millimetres relative to the registration point, with one saved
+scale. The native code reads it and turns its records into the records of a
+drawing in the paper millimetres of that scale, so it shares the conversion
+and the treatment of a symbol.
 
 The entities are converted by native code (the ``cad2d-ir-native`` package):
 of a file it reads itself, or of the ``dict`` of ``ezjww.read_document``. This
@@ -45,6 +51,9 @@ from cad2d_ir.schema import validate_ir
 # older than 0.3.3 does not report them, and files older than JWW 3.00 do not
 # store them where it reads.
 _PATTERN_UNIT_MM = 1.0 / 32.0
+
+# Registered symbols: no layer table, pens or paper, and a scale per layer group.
+_SYMBOL_FORMATS = ("jws", "jwk")
 
 
 def _bit_pattern(runs: tuple[int, ...], printer_pitch: int) -> list[float]:
@@ -457,10 +466,11 @@ class _ConversionContext:
     skipped_counts: Counter[str] = field(default_factory=Counter)
     approximation_counts: Counter[str] = field(default_factory=Counter)
     preserved_dimensions: int = 0
-    # "jww" (a drawing) or "jws" (a registered symbol); the entity records are the same
+    # "jww" (a drawing), or "jws" / "jwk" (a registered symbol); the entity
+    # records are the same
     source_format: str = "jww"
-    # JWS: the scale denominator of each layer group, kept on the layers created on
-    # demand (a symbol has no layer table)
+    # A symbol: the scale denominator of each layer group, kept on the layers
+    # created on demand (a symbol has no layer table)
     group_scales: list[float] | None = None
     # Printed width in mm per pen color number, from the file's pen table. Jw_cad
     # prints an entity whose own pen width is 0 (the usual case) at its pen color's
@@ -616,6 +626,87 @@ def convert_jws_file_to_ir(
     )
 
 
+JWK_TEXT_SIZINGS = ("stored_baseline", "reference_presets")
+
+
+def convert_jwk_file_to_ir(
+    path: str | Path,
+    *,
+    options: ImportOptions | None = None,
+    text_sizing: str = "stored_baseline",
+) -> ImportResult:
+    """Read a JWK registered symbol (DOS Jw_cad) and convert it to IR.
+
+    The native code reads the file with ``ezjww-core`` (0.8.1 or later) and
+    converts its records like those of a JWS symbol. Install the ``jww`` extra
+    to enable this importer::
+
+        pip install "cad2d-ir[jww]"
+    """
+    return _as_import_result(
+        import_jwk_file(path, options=options, text_sizing=text_sizing), options
+    )
+
+
+def import_jwk_file(
+    path: str | Path,
+    *,
+    options: ImportOptions | None = None,
+    text_sizing: str = "stored_baseline",
+    core: Any = None,
+) -> NativeImportResult:
+    """Read a JWK symbol and convert it to the typed IR of the native code.
+
+    A JWK stores model millimetres relative to its registration point, and one
+    saved scale. The IR has the paper millimetres of that scale, like a JWS
+    symbol, and every layer carries the scale in ``metadata.jww.group_scale``.
+
+    A JWK stores a baseline and a preset number for each text, not the size of
+    the preset. ``text_sizing="stored_baseline"`` keeps the Jw_cad reference
+    preset where it spans the stored baseline and otherwise scales the cell so
+    that the text ends at the stored end; ``"reference_presets"`` always uses
+    the reference presets, as the batch conversion of Jw_cad does.
+
+    ``core`` is as for ``import_jww_file``.
+    """
+    if text_sizing not in JWK_TEXT_SIZINGS:
+        raise ImporterError(
+            f"text_sizing must be one of {JWK_TEXT_SIZINGS}, not {text_sizing!r}"
+        )
+    bindings = native_core() if core is None else core
+    parse_jwk = getattr(bindings, "parse_jwk", None)
+    if parse_jwk is None:
+        raise MissingOptionalDependencyError(
+            "JWK support requires native code built with ezjww-core 0.8.1 or later "
+            "(cad2d-ir-native 0.22 or later)."
+        )
+    source_path = Path(path)
+    try:
+        parsed = parse_jwk(str(source_path), text_sizing=text_sizing)
+    except ValueError as exc:
+        raise ImporterError(str(exc)) from exc
+    symbol = _mapping(parsed.header(), "header")
+    scale = float(symbol["scale_denominator"])
+    return _import(
+        source_format="jwk",
+        # One saved scale for every layer group
+        header={"group_scales": [scale] * 16},
+        block_defs=[],
+        source_counts=parsed.entity_counts(),
+        parser_diagnostics={"diagnostics": list(parsed.diagnostics())},
+        validation={"validation": {"unresolved_def_numbers": []}},
+        convert=parsed.convert,
+        source_name=source_path.name,
+        source_sha256=_sha256_file(source_path),
+        options=options or ImportOptions(),
+        symbol={
+            **symbol,
+            "text_sizing": text_sizing,
+            "report": dict(parsed.report()),
+        },
+    )
+
+
 def jww_document_to_ir(
     jww_document: Mapping[str, Any],
     *,
@@ -725,14 +816,18 @@ def _import(
     source_name: str | None,
     source_sha256: str | None,
     options: ImportOptions,
+    symbol: Mapping[str, Any] | None = None,
 ) -> NativeImportResult:
     """The document of a drawing or a symbol.
 
     What comes from the header (layers, line types, pens, metadata) is made
     here; the entities are converted by the native code (``convert``, which
     takes the lookup tables), and stay there.
+
+    ``symbol`` is what the native code read of a JWK symbol (its header, the
+    text sizing and the report of the conversion to drawing records).
     """
-    is_symbol = source_format == "jws"
+    is_symbol = source_format in _SYMBOL_FORMATS
     # A symbol has no layer table: layers are created on demand with the group scale
     layers, layer_names = _build_layers(header)
     block_names = _build_block_names(block_defs)
@@ -840,14 +935,19 @@ def _import(
         )
 
     raw_version = int(header.get("version", 0))
-    source: dict[str, Any] = {"format": source_format, "version": str(raw_version)}
+    source: dict[str, Any] = {"format": source_format}
+    if symbol is None:
+        # No version field is known in a JWK
+        source["version"] = str(raw_version)
     if source_name is not None:
         source["name"] = source_name
     if source_sha256 is not None:
         source["sha256"] = source_sha256
 
     format_metadata: dict[str, Any]
-    if is_symbol:
+    if symbol is not None:
+        format_metadata = _jwk_metadata(symbol, context)
+    elif is_symbol:
         format_metadata = _symbol_metadata(header, raw_version, context)
     else:
         format_metadata = {
@@ -877,7 +977,9 @@ def _import(
         "tables": tables,
     }
 
-    if is_symbol:
+    if symbol is not None:
+        _append_jwk_diagnostics(format_metadata, symbol, context)
+    elif is_symbol:
         _append_symbol_diagnostics(format_metadata, context)
     _append_parser_diagnostics(parser_diagnostics, context)
     if metadata_settings:
@@ -943,6 +1045,8 @@ def _import(
         "embedded_images": converted.embedded_images(),
         "linked_images": converted.linked_images(),
     }
+    if symbol is not None:
+        statistics["jwk"] = dict(_mapping(symbol.get("report", {}), "report"))
     document = converted.take_document(shell, block_shells)
     return NativeImportResult(
         document=document, diagnostics=context.diagnostics, statistics=statistics
@@ -1036,6 +1140,129 @@ def _append_symbol_diagnostics(
     )
 
 
+def _jwk_metadata(
+    symbol: Mapping[str, Any], context: _ConversionContext
+) -> dict[str, Any]:
+    """``header.metadata.jwk``: what the header of a JWK symbol records."""
+    assert context.group_scales is not None
+    counts = _mapping(symbol.get("counts", {}), "header.counts")
+    return {
+        # The layout the reader accepts (a JWK has no known version field).
+        "profile": str(symbol.get("profile_id", "")),
+        # The scale saved with the symbol, for every layer group.
+        "scale_denominator": context.group_scales[0],
+        "group_scales": list(context.group_scales),
+        "record_counts": {
+            key: int(counts.get(key, 0)) for key in ("lines", "arcs", "points", "texts")
+        },
+        # Three display hints of the symbol list of Jw_cad; no geometry.
+        "preview": [float(value) for value in symbol.get("preview", [])],
+        # The stored model millimetres divided by the saved scale; the
+        # registration point is the origin.
+        "coordinate_space": "paper_millimeters",
+        "text_sizing": str(symbol.get("text_sizing", "")),
+    }
+
+
+def _append_jwk_diagnostics(
+    metadata: Mapping[str, Any],
+    symbol: Mapping[str, Any],
+    context: _ConversionContext,
+) -> None:
+    """Document-level facts about a JWK that a reader of the IR needs to know."""
+    scale = float(metadata["scale_denominator"])
+    report = _mapping(symbol.get("report", {}), "report")
+    front = [
+        ImportDiagnostic(
+            code="JWK_SYMBOL_COORDINATES",
+            severity="info",
+            message=(
+                "Coordinates are the model millimetres stored in the symbol divided "
+                f"by its saved scale 1/{scale:g}: paper millimetres with the "
+                "registration point at the origin. The scale is kept on every "
+                "layer (metadata.jww.group_scale) and in header.metadata.jwk."
+            ),
+            details={"scale_denominator": scale},
+        ),
+        ImportDiagnostic(
+            code="JWK_DRAWING_SETTINGS_DEFAULTED",
+            severity="info",
+            message=(
+                "A JWK symbol stores no layer names, pen palette, line type patterns, "
+                "fonts, text sizes, paper size or memo; layers are named "
+                "<group>-<layer>, and pens, line types and text presets use the "
+                "Jw_cad defaults."
+            ),
+            action="normalized",
+        ),
+    ]
+    fitted = int(report.get("texts_sized_from_baseline", 0) or 0)
+    if fitted:
+        front.append(
+            ImportDiagnostic(
+                code="JWK_TEXT_SIZED_FROM_BASELINE",
+                severity="info",
+                message=(
+                    f"{fitted} JWK text(s) were sized from their stored baseline: "
+                    "the Jw_cad reference preset of their number does not span it."
+                ),
+                source_kind="TEXT",
+                action="normalized",
+                details={"count": fitted},
+            )
+        )
+    adjusted = int(report.get("text_endpoints_adjusted", 0) or 0)
+    if adjusted:
+        front.append(
+            ImportDiagnostic(
+                code="JWK_TEXT_WIDTH_FROM_PRESET",
+                severity="info",
+                message=(
+                    f"{adjusted} JWK text(s) end where the Jw_cad reference preset "
+                    "of their number puts the end, up to "
+                    f"{float(report.get('max_text_endpoint_delta_mm', 0.0)):g} mm from "
+                    "the stored end of the baseline."
+                ),
+                source_kind="TEXT",
+                action="normalized",
+                details={
+                    "count": adjusted,
+                    "max_delta_mm": float(
+                        report.get("max_text_endpoint_delta_mm", 0.0)
+                    ),
+                },
+            )
+        )
+    images = int(report.get("omitted_image_references", 0) or 0)
+    if images:
+        front.append(
+            ImportDiagnostic(
+                code="JWK_IMAGE_REFERENCE_SKIPPED",
+                severity="warning",
+                message=(
+                    f"Skipped {images} image placement(s) (^@BM): they name a file "
+                    "that a JWK cannot carry."
+                ),
+                source_kind="IMAGE",
+                action="skipped",
+                details={"count": images},
+            )
+        )
+    empty = int(report.get("omitted_empty_texts", 0) or 0)
+    if empty:
+        front.append(
+            ImportDiagnostic(
+                code="JWK_EMPTY_TEXT_SKIPPED",
+                severity="info",
+                message=f"Skipped {empty} JWK text record(s) without characters.",
+                source_kind="TEXT",
+                action="skipped",
+                details={"count": empty},
+            )
+        )
+    context.diagnostics[0:0] = front
+
+
 def _build_layers(
     header: Mapping[str, Any],
 ) -> tuple[dict[str, dict[str, Any]], dict[tuple[int, int], str]]:
@@ -1120,6 +1347,25 @@ def _append_parser_diagnostics(
                     details=details_dict,
                 )
             )
+        elif code == "BLOCK_LIST_TRUNCATED":
+            parsed = int((details_dict or {}).get("parsed_blocks", 0) or 0)
+            expected = int((details_dict or {}).get("expected_blocks", 0) or 0)
+            error = str((details_dict or {}).get("error", "") or "")
+            context.diagnostics.append(
+                ImportDiagnostic(
+                    code="JWW_BLOCK_LIST_TRUNCATED",
+                    severity="error",
+                    message=(
+                        f"{context.label} block definition list could not be read to "
+                        f"its end: kept {parsed} of {expected} announced definitions"
+                        + (f" ({error})" if error else "")
+                        + "; the image archive after the list was not read."
+                    ),
+                    source_kind="BLOCK",
+                    action="skipped",
+                    details=details_dict,
+                )
+            )
         elif code == "CP932_DECODE_REPLACED":
             context.diagnostics.append(
                 ImportDiagnostic(
@@ -1129,6 +1375,35 @@ def _append_parser_diagnostics(
                         raw.get("message") or "CP932 decoding replaced characters."
                     ),
                     action="normalized",
+                    details=details_dict,
+                )
+            )
+        elif code == "JWK_ATTRIBUTE_UNVERIFIED":
+            field_name = str((details_dict or {}).get("field", "") or "")
+            context.diagnostics.append(
+                ImportDiagnostic(
+                    code="JWK_ATTRIBUTE_UNVERIFIED",
+                    # The form of the header changes nothing that is drawn; a
+                    # pen, style or preset number outside the table is drawn as 1.
+                    severity="info" if field_name.startswith("header.") else "warning",
+                    message=str(
+                        raw.get("message")
+                        or "JWK values outside the verified ones were retained."
+                    ),
+                    action="retained",
+                    details=details_dict,
+                )
+            )
+        elif code == "JWK_TRAILING_DATA":
+            context.diagnostics.append(
+                ImportDiagnostic(
+                    code="JWK_TRAILING_DATA",
+                    severity="warning",
+                    message=str(
+                        raw.get("message")
+                        or "Bytes after the declared JWK body were skipped."
+                    ),
+                    action="skipped",
                     details=details_dict,
                 )
             )
@@ -1221,9 +1496,12 @@ def _sha256_file(path: Path) -> str:
 
 
 __all__ = [
+    "JWK_TEXT_SIZINGS",
     "NativeImportResult",
+    "convert_jwk_file_to_ir",
     "convert_jws_file_to_ir",
     "convert_jww_file_to_ir",
+    "import_jwk_file",
     "import_jww_file",
     "jws_document_to_ir",
     "jww_document_to_ir",

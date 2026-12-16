@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.22.0
+
+- JWK: the registered symbols of the DOS Jw_cad (`.jwk`) are imported
+  (`convert_jwk_file_to_ir`, `import_jwk_file`, `source.format` `"jwk"`, the
+  CLI format `jwk`). The native code reads the file with `ezjww-core` and
+  converts its lines, arcs, points and text like the records of a JWS symbol:
+  the stored model millimetres divided by the saved scale, with the scale on
+  every layer (`metadata.jww.group_scale`) and in `header.metadata.jwk`. Text
+  whose stored baseline the Jw_cad reference preset does not span is sized
+  from that baseline (`text_sizing="stored_baseline"`, the default;
+  `"reference_presets"` keeps the presets). New diagnostic codes:
+  `JWK_SYMBOL_COORDINATES`, `JWK_DRAWING_SETTINGS_DEFAULTED`,
+  `JWK_TEXT_SIZED_FROM_BASELINE`, `JWK_TEXT_WIDTH_FROM_PRESET`,
+  `JWK_IMAGE_REFERENCE_SKIPPED`, `JWK_EMPTY_TEXT_SKIPPED`,
+  `JWK_ATTRIBUTE_UNVERIFIED` and `JWK_TRAILING_DATA`. See "JWK registered
+  symbols" in docs/IMPORTERS.md.
+- The native code is built with `ezjww-core` 0.8.1 (was 0.7.13), and the
+  `jww` and `all` extras require `ezjww>=0.8.1,<0.9`. With that reader a JWW
+  block definition list above 10,000 entries is read (it came back empty), and
+  a list that cannot be read to its end keeps the definitions before the
+  error: the import reports `JWW_BLOCK_LIST_TRUNCATED` (error) with the counts.
+
 ## 0.21.0
 
 - DWG, DXF: the 3D side channel (`keep_3d=True`) hands over the ACIS data of

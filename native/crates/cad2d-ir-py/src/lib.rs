@@ -1172,6 +1172,71 @@ fn base_to_py<'py>(py: Python<'py>, base: &ezjww_core::EntityBase) -> PyResult<B
     Ok(dict)
 }
 
+/// The diagnostics of a parser of ``ezjww-core`` as the dicts ``ezjww`` gives
+/// (``code``, ``severity``, ``message``, ``action``, ``details``).
+fn parser_diagnostics_to_py<'py>(
+    py: Python<'py>,
+    diagnostics: &[ezjww_core::Diagnostic],
+) -> PyResult<Bound<'py, PyList>> {
+    use ezjww_core::DiagnosticDetails;
+    let list = PyList::empty_bound(py);
+    for diagnostic in diagnostics {
+        let row = PyDict::new_bound(py);
+        row.set_item("code", &diagnostic.code)?;
+        row.set_item("severity", &diagnostic.severity)?;
+        row.set_item("message", &diagnostic.message)?;
+        row.set_item("action", &diagnostic.action)?;
+        let details = PyDict::new_bound(py);
+        match &diagnostic.details {
+            DiagnosticDetails::Decode(decode) => {
+                details.set_item("encoding", &decode.encoding)?;
+                details.set_item("field", &decode.field)?;
+                details.set_item("byte_offset", decode.byte_offset)?;
+                details.set_item("byte_length", decode.byte_length)?;
+                details.set_item("replacement_characters", decode.replacement_characters)?;
+                details.set_item("had_errors", decode.had_errors)?;
+            }
+            DiagnosticDetails::Encoding(encoding) => {
+                details.set_item("encoding", &encoding.encoding)?;
+                details.set_item("non_ascii_strings", encoding.non_ascii_strings)?;
+                details.set_item("utf8_sequences", encoding.utf8_sequences)?;
+                details.set_item("cp932_anomalies", encoding.cp932_anomalies)?;
+            }
+            DiagnosticDetails::Truncation(truncation) => {
+                details.set_item("byte_offset", truncation.byte_offset)?;
+                details.set_item("expected_entities", truncation.expected_entities)?;
+                details.set_item("parsed_entities", truncation.parsed_entities)?;
+                details.set_item("error", &truncation.error)?;
+            }
+            DiagnosticDetails::BlockList(blocks) => {
+                details.set_item("byte_offset", blocks.byte_offset)?;
+                details.set_item("expected_blocks", blocks.expected_blocks)?;
+                details.set_item("parsed_blocks", blocks.parsed_blocks)?;
+                details.set_item("error", &blocks.error)?;
+            }
+            DiagnosticDetails::Unverified(unverified) => {
+                details.set_item("field", &unverified.field)?;
+                details.set_item("byte_offset", unverified.byte_offset)?;
+                details.set_item("count", unverified.count)?;
+                details.set_item("values", &unverified.values)?;
+            }
+            DiagnosticDetails::TrailingData(section) => {
+                details.set_item("byte_offset", section.byte_offset)?;
+                details.set_item("byte_length", section.byte_length)?;
+            }
+            DiagnosticDetails::ImageList(images) => {
+                details.set_item("byte_offset", images.byte_offset)?;
+                details.set_item("expected_images", images.expected_images)?;
+                details.set_item("parsed_images", images.parsed_images)?;
+                details.set_item("error", &images.error)?;
+            }
+        }
+        row.set_item("details", details)?;
+        list.append(row)?;
+    }
+    Ok(list)
+}
+
 #[pymethods]
 impl ParsedJww {
     /// The block definitions without their entities:
@@ -1211,53 +1276,7 @@ impl ParsedJww {
     /// ``read_document()["diagnostics"]``: what the parser left, as the dicts
     /// ``ezjww`` gives (``code``, ``severity``, ``message``, ``action``, ``details``).
     fn diagnostics<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
-        use ezjww_core::DiagnosticDetails;
-        let list = PyList::empty_bound(py);
-        for diagnostic in &self.get()?.diagnostics {
-            let row = PyDict::new_bound(py);
-            row.set_item("code", &diagnostic.code)?;
-            row.set_item("severity", &diagnostic.severity)?;
-            row.set_item("message", &diagnostic.message)?;
-            row.set_item("action", &diagnostic.action)?;
-            let details = PyDict::new_bound(py);
-            match &diagnostic.details {
-                DiagnosticDetails::Decode(decode) => {
-                    details.set_item("encoding", &decode.encoding)?;
-                    details.set_item("field", &decode.field)?;
-                    details.set_item("byte_offset", decode.byte_offset)?;
-                    details.set_item("byte_length", decode.byte_length)?;
-                    details.set_item("replacement_characters", decode.replacement_characters)?;
-                    details.set_item("had_errors", decode.had_errors)?;
-                }
-                DiagnosticDetails::Encoding(encoding) => {
-                    details.set_item("encoding", &encoding.encoding)?;
-                    details.set_item("non_ascii_strings", encoding.non_ascii_strings)?;
-                    details.set_item("utf8_sequences", encoding.utf8_sequences)?;
-                    details.set_item("cp932_anomalies", encoding.cp932_anomalies)?;
-                }
-                DiagnosticDetails::Truncation(truncation) => {
-                    details.set_item("byte_offset", truncation.byte_offset)?;
-                    details.set_item("expected_entities", truncation.expected_entities)?;
-                    details.set_item("parsed_entities", truncation.parsed_entities)?;
-                    details.set_item("error", &truncation.error)?;
-                }
-                DiagnosticDetails::Unverified(unverified) => {
-                    details.set_item("field", &unverified.field)?;
-                    details.set_item("byte_offset", unverified.byte_offset)?;
-                    details.set_item("count", unverified.count)?;
-                    details.set_item("values", &unverified.values)?;
-                }
-                DiagnosticDetails::ImageList(images) => {
-                    details.set_item("byte_offset", images.byte_offset)?;
-                    details.set_item("expected_images", images.expected_images)?;
-                    details.set_item("parsed_images", images.parsed_images)?;
-                    details.set_item("error", &images.error)?;
-                }
-            }
-            row.set_item("details", details)?;
-            list.append(row)?;
-        }
-        Ok(list)
+        parser_diagnostics_to_py(py, &self.get()?.diagnostics)
     }
 
     /// How many images the file carries.
@@ -1429,6 +1448,171 @@ fn parse_jww(py: Python<'_>, path: String) -> PyResult<ParsedJww> {
     Ok(ParsedJww {
         parsed: Some(parsed),
     })
+}
+
+/// How the text of a JWK symbol is sized (``ezjww_core::JwkTextSizing``).
+fn jwk_text_sizing(name: &str) -> PyResult<ezjww_core::JwkTextSizing> {
+    match name {
+        "stored_baseline" => Ok(ezjww_core::JwkTextSizing::StoredBaseline),
+        "reference_presets" => Ok(ezjww_core::JwkTextSizing::ReferencePresets),
+        other => Err(PyValueError::new_err(format!(
+            "text_sizing must be 'stored_baseline' or 'reference_presets', not {other:?}"
+        ))),
+    }
+}
+
+/// A JWK symbol (the registered symbol of the DOS Jw_cad) read by
+/// ``ezjww-core``: its records as the entities of a drawing, in the paper
+/// millimetres of its saved scale.
+#[pyclass(module = "cad2d_ir_native")]
+struct ParsedJwk {
+    profile_id: &'static str,
+    header: ezjww_core::JwkHeader,
+    diagnostics: Vec<ezjww_core::Diagnostic>,
+    source_records: usize,
+    normalized: Option<ezjww_core::jwk::JwkNormalizedDocument>,
+}
+
+impl ParsedJwk {
+    fn get(&self) -> PyResult<&ezjww_core::jwk::JwkNormalizedDocument> {
+        self.normalized
+            .as_ref()
+            .ok_or_else(|| PyRuntimeError::new_err("the parsed symbol was converted already"))
+    }
+}
+
+/// Read a JWK symbol with ``ezjww-core``. ``text_sizing`` is
+/// ``"stored_baseline"`` or ``"reference_presets"``.
+#[pyfunction]
+#[pyo3(signature = (path, *, text_sizing))]
+fn parse_jwk(py: Python<'_>, path: String, text_sizing: &str) -> PyResult<ParsedJwk> {
+    let sizing = jwk_text_sizing(text_sizing)?;
+    let read = py.allow_threads(|| {
+        let document = ezjww_core::read_jwk_document_from_file(&path)?;
+        let normalized = ezjww_core::normalize_jwk_document_with(&document, sizing)?;
+        Ok::<_, ezjww_core::JwkError>((document, normalized))
+    });
+    let (document, normalized) = read.map_err(|error| match error {
+        ezjww_core::JwkError::Io(error) => PyOSError::new_err(error.to_string()),
+        other => PyValueError::new_err(other.to_string()),
+    })?;
+    Ok(ParsedJwk {
+        profile_id: document.profile_id,
+        source_records: document.entities.len(),
+        header: document.header,
+        diagnostics: document.diagnostics,
+        normalized: Some(normalized),
+    })
+}
+
+#[pymethods]
+impl ParsedJwk {
+    /// ``{"profile_id", "scale_denominator", "counts", "preview"}`` of the header.
+    fn header<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        let dict = PyDict::new_bound(py);
+        dict.set_item("profile_id", self.profile_id)?;
+        dict.set_item("scale_denominator", self.header.scale_denominator)?;
+        let counts = PyDict::new_bound(py);
+        counts.set_item("lines", self.header.counts.lines)?;
+        counts.set_item("arcs", self.header.counts.arcs)?;
+        counts.set_item("points", self.header.counts.points)?;
+        counts.set_item("texts", self.header.counts.texts)?;
+        dict.set_item("counts", counts)?;
+        dict.set_item("preview", self.header.preview.to_vec())?;
+        Ok(dict)
+    }
+
+    /// The entities by kind, as ``read_document()["entity_counts"]`` counts them.
+    fn entity_counts<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        let dict = PyDict::new_bound(py);
+        for (kind, count) in ezjww_core::entity_counts(&self.get()?.entities) {
+            dict.set_item(kind, count)?;
+        }
+        Ok(dict)
+    }
+
+    /// What the parser left, as the dicts ``ezjww.read_jwk_document`` gives.
+    fn diagnostics<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
+        parser_diagnostics_to_py(py, &self.diagnostics)
+    }
+
+    /// What became of the records: the counts of
+    /// ``ezjww``'s ``jwk_conversion_report``, and ``texts_sized_from_baseline``.
+    fn report<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        let normalized = self.get()?;
+        let report = &normalized.report;
+        let dict = PyDict::new_bound(py);
+        dict.set_item("source_records", self.source_records)?;
+        dict.set_item("omitted_image_references", report.omitted_image_references)?;
+        dict.set_item("omitted_empty_texts", report.omitted_empty_texts)?;
+        dict.set_item("text_endpoints_adjusted", report.text_endpoints_adjusted)?;
+        dict.set_item(
+            "max_text_endpoint_delta_mm",
+            report.max_text_endpoint_delta_mm,
+        )?;
+        dict.set_item("text_markup_count", report.text_markup_count)?;
+        dict.set_item(
+            "texts_sized_from_baseline",
+            normalized.texts_sized_from_baseline,
+        )?;
+        Ok(dict)
+    }
+
+    /// Convert the entities with the lookup tables the importer made.
+    #[pyo3(signature = (*, label, source_format, entity_provenance, strict, curve_segments, layer_names, layer_table, block_names, linetype_names, pen_widths, pen_colors))]
+    #[allow(clippy::too_many_arguments)]
+    fn convert(
+        &mut self,
+        py: Python<'_>,
+        label: String,
+        source_format: String,
+        entity_provenance: bool,
+        strict: bool,
+        curve_segments: i64,
+        layer_names: HashMap<(i64, i64), String>,
+        layer_table: Vec<String>,
+        block_names: HashMap<i64, String>,
+        linetype_names: HashMap<i64, String>,
+        pen_widths: HashMap<i64, f64>,
+        pen_colors: HashMap<i64, i64>,
+    ) -> PyResult<ConvertedJww> {
+        let context = conversion_context(
+            label,
+            source_format,
+            entity_provenance,
+            strict,
+            curve_segments,
+            layer_names,
+            layer_table,
+            block_names,
+            linetype_names,
+            pen_widths,
+            pen_colors,
+        );
+        let normalized = self.get()?;
+        let converted = py.allow_threads(|| {
+            let sources = Sources {
+                entities: normalized
+                    .entities
+                    .iter()
+                    .map(|entity| cad2d_ir_jww::Source::Entity(entity, entity.entity_type()))
+                    .collect(),
+                blocks: Vec::new(),
+                images: &[],
+            };
+            cad2d_ir_jww::convert_sources(&sources, &context)
+        });
+        match converted {
+            Ok(converted) => {
+                // the records are not needed any more
+                self.normalized = None;
+                Ok(ConvertedJww {
+                    converted: Some(converted),
+                })
+            }
+            Err(ConvertError(reason)) => Err(PyValueError::new_err(reason)),
+        }
+    }
 }
 
 /// The entities of a JWW file as the typed IR, with what the importer reports about them.
@@ -1624,9 +1808,11 @@ pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(sample_spline, module)?)?;
     module.add_function(wrap_pyfunction!(text_cells, module)?)?;
     module.add_function(wrap_pyfunction!(parse_jww, module)?)?;
+    module.add_function(wrap_pyfunction!(parse_jwk, module)?)?;
     module.add_function(wrap_pyfunction!(convert_jw_document, module)?)?;
     module.add_class::<NativeDocument>()?;
     module.add_class::<ParsedJww>()?;
+    module.add_class::<ParsedJwk>()?;
     module.add_class::<ConvertedJww>()?;
     Ok(())
 }

@@ -30,6 +30,7 @@ _SUFFIX_TO_FORMAT = {
     ".pcl": "hpgl",
     ".jww": "jww",
     ".jws": "jws",
+    ".jwk": "jwk",
     ".mi": "mi",
     ".bi": "mi",
     # DRA-CAD: the drawing, its password-capable and Unicode forms, and the flat file
@@ -143,6 +144,11 @@ def import_file(
         from cad2d_ir.importers.jww import convert_jws_file_to_ir
 
         return convert_jws_file_to_ir(source_path, options=import_options)
+
+    if normalized_format == "jwk":
+        from cad2d_ir.importers.jww import convert_jwk_file_to_ir
+
+        return convert_jwk_file_to_ir(source_path, options=import_options)
 
     if normalized_format == "dwg":
         from cad2d_ir.importers.dwg import convert_dwg_file_to_ir

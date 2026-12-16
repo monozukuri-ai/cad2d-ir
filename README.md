@@ -8,7 +8,7 @@ for 2D CAD data.
 It provides:
 
 - a canonical JSON Schema for 2D CAD geometry and tables;
-- native DXF, DWG, DGN, DRA-CAD (MPZ/MPS/MPX), DWF/DWFx, EDRW (eDrawings), EXB, HP-GL/PLT, ICD (iCAD SX), IDW, JWW, JWS, MI/BI, SXF, Tfas (TFS/TFX), and vector PDF import paths;
+- native DXF, DWG, DGN, DRA-CAD (MPZ/MPS/MPX), DWF/DWFx, EDRW (eDrawings), EXB, HP-GL/PLT, ICD (iCAD SX), IDW, JWW, JWS, JWK, MI/BI, SXF, Tfas (TFS/TFX), and vector PDF import paths;
 - DXF R12 (`AC1009`) and R2010 (`AC1024`) export;
 - structured import/export diagnostics;
 - deterministic IR-entity to DXF-handle correspondence.
@@ -100,6 +100,7 @@ Import adapters:
 | IDW (Autodesk Inventor drawing) | saved-display model from `inventor-kit` | `cad2d-ir[idw]` |
 | JWW | native `ezjww` model | `cad2d-ir[jww]` |
 | JWS (Jw_cad registered symbol) | native `ezjww` model (0.7 or later) | `cad2d-ir[jww]` |
+| JWK (DOS Jw_cad registered symbol) | `ezjww-core` in the native code (0.8.1 or later) | `cad2d-ir[jww]` |
 | MI / gzip-wrapped BI | native `ezmi2d` document model | `cad2d-ir[mi]` |
 | PDF (vector plot) | PDFium page objects via `pypdfium2`; arcs, linetypes, layers, text and plot scale recovered | `cad2d-ir[pdf]` |
 | SXF SFC/P21 | backend-neutral `ezsxf` drawing | `cad2d-ir[sxf]` |
@@ -118,7 +119,7 @@ cad2d-ir validate examples/ir/minimal.json
 cad2d-ir dxf2ir drawing.dxf -o drawing.json --pretty
 cad2d-ir dxf2ir drawing.dxf --encoding cp932 -o drawing.json
 
-# Auto-detected DXF/DWG/DGN/DRA-CAD/DWF/DWFx/EDRW/EXB/HP-GL/ICD/IDW/JWW/JWS/MI/BI/PDF/SFC/P21/TFS/TFX -> IR
+# Auto-detected DXF/DWG/DGN/DRA-CAD/DWF/DWFx/EDRW/EXB/HP-GL/ICD/IDW/JWW/JWS/JWK/MI/BI/PDF/SFC/P21/TFS/TFX -> IR
 cad2d-ir import drawing.JWW -o drawing.json --pretty
 cad2d-ir import drawing.dwg -o drawing.json --pretty
 cad2d-ir import drawing.dgn -o drawing.json --pretty
@@ -263,7 +264,7 @@ docs/
 
 `cad2d-ir` は、2D CAD の図面を 1 つの型付きの中間表現（IR。JSON Schema つき）に読み込み、DXF に書き出す Python のライブラリです。形式ごとの読み取りは、追加のパッケージ（extras）で入れます。DXF の書き出しと JWW の要素の変換は Rust で書いてあり、`pip install cad2d-ir` で `cad2d-ir-native`（Linux・Windows・macOS の wheel）が一緒に入ります。
 
-- 読める形式: DXF、DWG、DGN、DRA-CAD（MPZ・MPS・MPX）、DWF / DWFx、EDRW（eDrawings）、EXB（CAXA）、HP-GL / PLT、ICD（iCAD SX）、IDW（Inventor）、JWW・JWS（Jw_cad）、MI / BI（ME10）、SXF（SFC・P21）、Tfas（TFS・TFX）、ベクター PDF
+- 読める形式: DXF、DWG、DGN、DRA-CAD（MPZ・MPS・MPX）、DWF / DWFx、EDRW（eDrawings）、EXB（CAXA）、HP-GL / PLT、ICD（iCAD SX）、IDW（Inventor）、JWW・JWS・JWK（Jw_cad）、MI / BI（ME10）、SXF（SFC・P21）、Tfas（TFS・TFX）、ベクター PDF
 - 書き出し: DXF R12（AC1009）と R2010（AC1024）
 - 読み取りと書き出しで落ちた情報は、診断として構造化して返します
 

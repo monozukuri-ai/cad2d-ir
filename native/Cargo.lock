@@ -16,7 +16,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "cad2d-ir-core"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "caseless",
  "indexmap",
@@ -25,7 +25,7 @@ dependencies = [
 
 [[package]]
 name = "cad2d-ir-jww"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "cad2d-ir-core",
  "ezjww-core",
@@ -34,7 +34,7 @@ dependencies = [
 
 [[package]]
 name = "cad2d-ir-native"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "cad2d-ir-py",
  "pyo3",
@@ -42,7 +42,7 @@ dependencies = [
 
 [[package]]
 name = "cad2d-ir-py"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "cad2d-ir-core",
  "cad2d-ir-jww",
@@ -103,8 +103,8 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
 name = "ezjww-core"
-version = "0.7.13"
-source = "git+https://github.com/monozukuri-ai/ezjww?tag=v0.7.13#020d5227a98283af6ea349503ca9944989feefb7"
+version = "0.8.1"
+source = "git+https://github.com/monozukuri-ai/ezjww?tag=v0.8.1#0c4f7c0c299b0548837c77553ac6b2eb7db6ca4f"
 dependencies = [
  "encoding_rs",
  "serde",

@@ -151,9 +151,18 @@ entity/source identifiers and structured details.
 | `IDW_UNITS_ASSUMED_CM` | info | normalized | IDW import | Coordinates were scaled from Inventor's internal centimetres to millimetres; the physical unit is not verified by the parser. Warning when a sheet does not match a standard paper size. |
 | `IDW_UNSUPPORTED_ELEMENT` | warning | skipped | IDW import | An element kind unknown to the adapter was skipped. |
 | `IDW_VIEW_RASTER_ONLY` | warning | preserved_metadata | IDW import | Drawing views stored only as raster view caches have no vector geometry in the IR. |
+| `JWK_ATTRIBUTE_UNVERIFIED` | warning | retained | JWK import | The reader kept a value outside the ones it has verified: a pen, line style or text preset number (drawn as number 1), or a form of the header (info; `details.field` starts with `header.`). |
+| `JWK_DRAWING_SETTINGS_DEFAULTED` | info | normalized | JWK import | A JWK symbol stores no layer names, pen palette, line type patterns, fonts, text sizes, paper size or memo; layers are named `<group>-<layer>`, and pens, line types and text presets use the Jw_cad defaults. |
+| `JWK_EMPTY_TEXT_SKIPPED` | info | skipped | JWK import | A text record without characters was skipped (`details.count`). |
+| `JWK_IMAGE_REFERENCE_SKIPPED` | warning | skipped | JWK import | A `^@BM` image placement in a symbol names a file that a JWK cannot carry and was skipped (`details.count`). |
+| `JWK_SYMBOL_COORDINATES` | info | - | JWK import | The symbol's model millimetres were divided by the scale saved with it: the coordinates are paper millimetres with the registration point at the origin. The scale is on every layer and in `header.metadata.jwk`. |
+| `JWK_TEXT_SIZED_FROM_BASELINE` | info | normalized | JWK import | Text whose stored baseline the Jw_cad reference preset does not span was sized from that baseline (`details.count`). |
+| `JWK_TEXT_WIDTH_FROM_PRESET` | info | normalized | JWK import | Text ends where the Jw_cad reference preset puts its end, which differs from the stored end of its baseline (`details.count`, `details.max_delta_mm`). |
+| `JWK_TRAILING_DATA` | warning | skipped | JWK import | Bytes after the declared body of the symbol were skipped. |
 | `JWS_DRAWING_SETTINGS_DEFAULTED` | info | normalized | JWS import | A JWS symbol stores no layer names, pen palette, line type patterns, paper size or memo; layers are named `<group>-<layer>` and line types use the Jw_cad defaults. |
 | `JWS_IMAGE_REFERENCE_ONLY` | warning | - | JWS import | A `^@BM` image placement in a symbol refers to a file that a JWS cannot carry; the `IMAGE` entity keeps the path in `href` and has no pixels. |
 | `JWS_SYMBOL_COORDINATES` | info | - | JWS import | The symbol's coordinates were kept in the paper millimetres of the drawing it was registered from; the insertion origin and the layer group scales are recorded in `header.metadata.jws` and were not applied. |
+| `JWW_BLOCK_LIST_TRUNCATED` | error | skipped | JWW import | `ezjww` could not read the block definition list to its end (truncated count or record, corrupt tag); definitions read before the error were kept and the image archive after the list was not read (details carry the counts). |
 | `JWW_CURVE_APPROXIMATED` | warning | approximated | JWW / JWS import | Source geometry was approximated. |
 | `JWW_DECODE_REPLACED` | warning | normalized | JWW / JWS import | `ezjww` replaced undecodable CP932 byte sequences in a JWW string with U+FFFD (details carry field and byte offset). |
 | `JWW_ENTITY_CONVERSION_FAILED` | error | skipped | JWW / JWS import | A malformed JWW entity was skipped. |
