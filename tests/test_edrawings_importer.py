@@ -127,9 +127,16 @@ def marker(x: float, y: float) -> bytes:
     return b"X" + points((x, y))
 
 
-def text(x: float, y: float, value: str) -> bytes:
+def text(
+    x: float, y: float, value: str, *, region: tuple[tuple[float, float], ...] = ()
+) -> bytes:
+    """``x`` text with an encoding; ``region`` adds the points of a text region."""
     data = value.encode("utf-16-le")
-    return b"x" + points((x, y)) + b"\x05" + bytes([len(data)]) + data + b"\0"
+    head = b"x" + points((x, y)) + b"\x05" + bytes([len(data)]) + data
+    if not region:
+        return head + b"\0"
+    # the region option, its own options (none) and its points
+    return head + b"\x01\x00" + bytes([len(region)]) + points(*region)
 
 
 def font(name: str, size: float, units: int = 6) -> bytes:
@@ -865,6 +872,84 @@ def test_text_width_tags_are_removed_and_object_unit_sizes_are_kept(
     )
     assert "stored_width" not in texts["<SWTS=0.5>12"]["metadata"]["edrw"]
     assert "EDRW_TEXT_HEIGHT_ASSUMED" not in _codes(result)
+
+
+def rotation_matrix(degrees: float, tx: float, ty: float) -> bytes:
+    cos, sin = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+    return b"%" + struct.pack("<12f", cos, sin, 0, -sin, cos, 0, 0, 0, 1, tx, ty, 0)
+
+
+def test_text_follows_the_baseline_of_its_region(tmp_path: Path) -> None:
+    """eDrawings' writers store the baseline of a text as a region: the text
+    position, the end of the baseline and, for some, a point above the start."""
+    data = stream(
+        seg(
+            "sheet0",
+            option("fit width=0.2794,fit height=0.2159"),
+            seg(
+                "view0",
+                seg(
+                    "2dmodel",
+                    seg(
+                        "text0",
+                        font("Arial", 0.005),
+                        anchor(5),
+                        text(0.05, 0.05, "up", region=((0.05, 0.05), (0.05, 0.08))),
+                        text(
+                            0.06,
+                            0.05,
+                            "up3",
+                            region=((0.06, 0.05), (0.06, 0.08), (0.055, 0.05)),
+                        ),
+                        text(0.07, 0.05, "flat", region=((0.07, 0.05), (0.09, 0.05))),
+                        text(0.08, 0.06, "back", region=((0.08, 0.06), (0.06, 0.06))),
+                        text(0.09, 0.07, "slope", region=((0.09, 0.07), (0.10, 0.08))),
+                        text(0.10, 0.08, "plain"),
+                        # a region without a length says nothing about the direction
+                        text(0.11, 0.09, "point", region=((0.11, 0.09), (0.11, 0.09))),
+                    ),
+                ),
+            ),
+            seg(
+                "view1",
+                seg(
+                    "2dmodel",
+                    # the baseline turns with the view, like the position
+                    rotation_matrix(90.0, 0.2, 0.1),
+                    seg(
+                        "text1",
+                        font("Arial", 0.005),
+                        anchor(5),
+                        text(0.01, 0.0, "turned", region=((0.01, 0.0), (0.03, 0.0))),
+                        text(0.01, 0.01, "turned plain"),
+                    ),
+                ),
+            ),
+        )
+    )
+    result = convert_edrw_file_to_ir(_write(tmp_path, "regions.edrw", data))
+    validate_ir(result.document)
+    texts = {e["text"]: e for e in _by_kind(result.document, "TEXT")}
+    assert texts["up"]["rotation"] == pytest.approx(90.0)
+    assert texts["up3"]["rotation"] == pytest.approx(90.0)
+    assert texts["back"]["rotation"] == pytest.approx(180.0)
+    assert texts["slope"]["rotation"] == pytest.approx(45.0, abs=1e-3)
+    assert texts["turned"]["rotation"] == pytest.approx(90.0)
+    for name in ("flat", "plain", "point", "turned plain"):
+        assert "rotation" not in texts[name], name
+    # the text stays where it was: the region starts at the text position
+    assert texts["up"]["insert"] == pytest.approx([50.0, 50.0], abs=1e-3)
+    assert texts["turned"]["insert"] == pytest.approx([200.0, 110.0], abs=1e-3)
+    # the angle reaches the drawing that is written
+    lines = convert_ir_to_dxf_text(result.document).dxf_text.splitlines()
+    angles: list[float] = []
+    in_text = False
+    for code, value in zip(lines[0::2], lines[1::2], strict=False):
+        if code.strip() == "0":
+            in_text = value == "TEXT"
+        elif in_text and code.strip() == "50":
+            angles.append(float(value))
+    assert sorted(angles) == pytest.approx([45.0, 90.0, 90.0, 90.0, 180.0], abs=1e-3)
 
 
 def _ellipse_point(entity: dict, parameter: float) -> tuple[float, float]:

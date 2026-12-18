@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.22.1
+
+- EDRW: a text follows the baseline its writer stored. eDrawings' writers
+  give a text a region whose first two points are the start (the text
+  position) and the end of its baseline; the importer read the position only
+  and drew every text horizontally. The direction of the baseline, through the
+  same matrices as the position, is now the `rotation` of the `TEXT` (a text
+  that runs up the sheet has 90). A text without a region, or with a region
+  that carries option bits, is horizontal as before. See the text row of the
+  eDrawings table in docs/IMPORTERS.md.
+
 ## 0.22.0
 
 - JWK: the registered symbols of the DOS Jw_cad (`.jwk`) are imported

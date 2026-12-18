@@ -41,6 +41,7 @@ from cad2d_ir.importers.base import (
 from cad2d_ir.schema import validate_ir
 
 Point = tuple[float, float]
+Vector = tuple[float, float, float]
 Matrix = tuple[float, ...]
 
 TEXT_STYLE = "EDRW"
@@ -104,6 +105,7 @@ _TEXT_AS_GEOMETRY = "textasgeom"
 _TEXT_WIDTH_TAG_RE = re.compile(r"^<SWTS=([0-9]+(?:\.[0-9]*)?|\.[0-9]+)>[0-9]{3}")
 _FILLED = "filled"
 _SKIPPED_SUBTREES = frozenset({"3dmodel"})
+_TEXT_KINDS = frozenset({"text", "text_with_encoding"})
 # hidden helper marks SOLIDWORKS writers keep in every view, drawn or not
 _VIEW_HELPER_SEGMENTS = frozenset({"hole markers"})
 _MODEL_SHEET_NAMES = frozenset({"model", "モデル"})
@@ -216,8 +218,11 @@ class _Scene:
         self._world: dict[str, Matrix] = {}
         self._chain: dict[str, list[Any]] = {}
         self.fonts: dict[str, _Font] = {}
+        # start and end of the stored baseline of a text, by the id of its record
+        self.text_baselines: dict[str, tuple[Vector, Vector]] = {}
         if hsf is not None:
             self._index_fonts(hsf)
+            self._index_text_baselines(hsf)
 
     # -- tree -------------------------------------------------------------
 
@@ -396,6 +401,30 @@ class _Scene:
                 elif operand.name == "names":
                     name = data.decode("latin-1", "replace").strip("`")
             self.fonts[node_id] = _Font(size, units, name)
+
+    # -- text regions -----------------------------------------------------------
+
+    def _index_text_baselines(self, hsf: Any) -> None:
+        """Collect the first two points of the region of every text record.
+
+        eDrawings' writers store a region with a text: where its baseline
+        starts (the text position), where it ends, and for some a third point
+        above the start. The points are in the coordinates of the text
+        position. A region with option bits (another coordinate space, a
+        fitting rule) was not seen and is left alone.
+        """
+        for record in hsf.summary.records:
+            if record.kind not in _TEXT_KINDS:
+                continue
+            primitive = record.primitive
+            region = primitive.text_region if primitive is not None else None
+            if region is None or region.options != 0 or region.point_count < 2:
+                continue
+            data = _source_bytes(hsf, region.points)
+            if data is None or len(data) < 24:
+                continue
+            flat = struct.unpack("<6f", data[:24])
+            self.text_baselines[record.id] = (flat[:3], flat[3:])
 
 
 def _multiply(a: Matrix, b: Matrix) -> Matrix:
@@ -1041,7 +1070,7 @@ def _sheets(scene: _Scene) -> list[_Sheet]:
 
 
 def _slot_for(kind: str) -> int:
-    if kind in ("text", "text_with_encoding"):
+    if kind in _TEXT_KINDS:
         return _SLOT_TEXT
     if kind == "marker":
         return _SLOT_MARKERS
@@ -1335,6 +1364,27 @@ def _bounds(entities: list[dict[str, Any]]) -> tuple[float, float, float, float]
 # Entities
 
 
+def _text_rotation(scene: _Scene, primitive: Any) -> float:
+    """Counter-clockwise angle (degrees) of the text's baseline on the sheet.
+
+    The baseline is the first two points of the text's region with the HSF
+    matrices applied, like the text position. A text without a region is
+    horizontal.
+    """
+    baseline = scene.text_baselines.get(primitive.source_record_id)
+    if baseline is None:
+        return 0.0
+    matrix = scene.world(primitive.owner_node_id)
+    start = _apply(matrix, *baseline[0])
+    end = _apply(matrix, *baseline[1])
+    if not all(math.isfinite(value) for value in (*start, *end)):
+        return 0.0
+    if math.dist(start, end) <= 0.0:
+        return 0.0
+    # the points are single precision: a ten-thousandth of a degree is noise
+    return round(_angle(start, end), 4) % 360.0
+
+
 def _world_points(scene: _Scene, primitive: Any) -> list[Point]:
     """The primitive's points in stored sheet units (the HSF matrices applied)."""
     data = scene.drawing.primitive_points(primitive.id).data
@@ -1477,6 +1527,9 @@ def _convert_primitive(
             "halign": halign,
             "valign": valign,
         }
+        rotation = _text_rotation(scene, primitive)
+        if rotation:
+            entity["rotation"] = rotation
         if context.options.entity_provenance:
             details = entity.setdefault("metadata", {}).setdefault("edrw", {})
             if anchor:
