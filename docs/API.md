@@ -6,7 +6,7 @@ Use `cad2d_ir.api` for file imports and diagnostic-aware DXF export.
 
 ### `convert_file_to_ir(path, *, source_format="auto", ir_version="0.2.0", validate=True, strict=True, curve_segments=96, encoding="auto")`
 
-Dispatches to the DXF, DWG, DGN, DRA-CAD, DWF/DWFx, EXB, IDW, JWW, JWS, JWK, MI/BI, PDF, SXF, or Tfas adapter and returns
+Dispatches to the DXF, DWG, DGN, DRA-CAD, DWF/DWFx, EXB, IDW, JWW, JWS, JWK, MI/BI, NCZ, PDF, SXF, or Tfas adapter and returns
 `ImportResult`:
 
 - `document`: imported IR document
@@ -50,6 +50,7 @@ Format-specific helpers are also public:
 - `convert_pdf_file_to_ir(path, *, pages=None, scale="auto", embed_images=False, rebuild_dashes=True, infer_layers=True, ...)`
 - `convert_sxf_file_to_ir(path, ...)`
 - `convert_tfas_file_to_ir(path, *, entity_provenance=True, limits=None, source_name=None, ...)` (CADWe'll Tfas TFS / TFX / TFT, `eztfas`)
+- `convert_ncz_file_to_ir(path, *, entity_provenance=True, limits=None, source_name=None, ...)` (Netcad NCZ, `ezncz`)
 - `convert_dxf_text_to_ir(dxf_text, ...)`
 
 PDF import reads page objects through PDFium (`cad2d-ir[pdf]`). `pages` selects
@@ -87,6 +88,13 @@ where the sheet was not displayed when the drawing was saved, and sheets of
 print layouts are left out. Coordinates are the stored drawing coordinates in
 millimetres; the drawing scale and the paper are in `header.metadata.tfas`
 (see "Tfas adapter" in docs/IMPORTERS.md).
+
+NCZ import reads Netcad drawings through `ezncz` (`cad2d-ir[ncz]`); `limits`
+takes an `ezncz.ParseLimits`. The model space is converted in the stored map
+coordinates, taken as metres, without elevations. A layer that was not
+displayed when the drawing was saved is a hidden layer. Symbols of external
+libraries become inserts of a generic block and smart objects are left out
+(see "Netcad NCZ adapter" in docs/IMPORTERS.md).
 
 `DxfToIrResult` contains `document`, `diagnostics`,
 `warnings`, and an `encoding` convenience property for file input.

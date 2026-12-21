@@ -505,6 +505,37 @@ Line-type patterns are millimetres on paper: `header.linetype_scale` is
 `source.metadata.tfas` records the `eztfas` version, the storage layout and
 whether everything was read (`complete`).
 
+## Netcad NCZ drawings
+
+A Netcad NCZ drawing imports with `source.format` `"ncz"`, the stored map
+coordinates (X east, Y north) and `header.metadata.ncz`:
+
+```json
+{
+  "version": "8.5.0",
+  "definitions": 2,
+  "projection": {"projection_code": 3, "datum_code": 1, "zone": 30, "projection_name": "TM 3°", "datum_name": "ITRF", "tiled_epsg": 7932},
+  "viewport": [499995.0, 4399995.0, 500125.0, 4400085.0]
+}
+```
+
+`header.units` is `m`: the file names no unit, and the coordinates are taken
+as metres. It is `unitless` for longitudes and latitudes. `version` is the
+producer string and `definitions` the number of named definitions in the
+file. `projection` repeats what the file states about its coordinate system.
+Its fields come from separate places of the file and can disagree; none of
+them is checked against the coordinates. `viewport` is the part of the
+drawing that was on screen when it was saved (`[x0, y0, x1, y1]`). `version`,
+`projection` and `viewport` are absent when the file does not state them.
+
+A layer has `metadata.ncz.id`, its number in the file, and
+`metadata.ncz.flags`, the stored flag word. A block that stands for a symbol
+has `metadata.ncz.symbol` with the `library` and the `code`, the name of the
+library when the file lists it and `proxy` set; a block built from a
+definition has `metadata.ncz.definition`, its number in the file. Line-type
+lengths are the numbers of the file. `source.version` is the producer string
+and `source.metadata.ncz` records the `ezncz` version.
+
 ## Current conversion limitations
 
 - `constraints` are IR-only metadata today and are omitted on DXF export.

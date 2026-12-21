@@ -25,6 +25,7 @@ def test_detect_source_format_is_case_insensitive() -> None:
     assert detect_source_format("drawing.BI") == "mi"
     assert detect_source_format("drawing.SFC") == "sxf"
     assert detect_source_format("drawing.TFS") == "tfas"
+    assert detect_source_format("drawing.NCZ") == "ncz"
 
     with pytest.raises(UnsupportedSourceFormatError):
         detect_source_format("drawing.bin")
@@ -64,6 +65,7 @@ def test_registry_dispatches_optional_adapters(
         idw,
         jww,
         mi,
+        ncz,
         sxf,
         tfas,
     )
@@ -114,6 +116,10 @@ def test_registry_dispatches_optional_adapters(
         calls.append(("tfas", path))
         return "tfas-result"
 
+    def fake_ncz(path: Path, *, options: object) -> str:
+        calls.append(("ncz", path))
+        return "ncz-result"
+
     def fake_icad(path: Path, *, options: object) -> str:
         calls.append(("icd", path))
         return "icd-result"
@@ -135,6 +141,7 @@ def test_registry_dispatches_optional_adapters(
     monkeypatch.setattr(edrawings, "convert_edrw_file_to_ir", fake_edrw)
     monkeypatch.setattr(sxf, "convert_sxf_file_to_ir", fake_sxf)
     monkeypatch.setattr(tfas, "convert_tfas_file_to_ir", fake_tfas)
+    monkeypatch.setattr(ncz, "convert_ncz_file_to_ir", fake_ncz)
 
     dwg_path = tmp_path / "drawing.dwg"
     dgn_path = tmp_path / "drawing.dgn"
@@ -166,6 +173,8 @@ def test_registry_dispatches_optional_adapters(
     tfas_paths = [tmp_path / f"drawing.{suffix}" for suffix in ("tfs", "TFX", "tft")]
     for tfas_path in tfas_paths:
         assert convert_file_to_ir(tfas_path) == "tfas-result"
+    ncz_path = tmp_path / "plan.NCZ"
+    assert convert_file_to_ir(ncz_path) == "ncz-result"
     assert calls == [
         ("dwg", dwg_path),
         ("dgn", dgn_path),
@@ -180,6 +189,7 @@ def test_registry_dispatches_optional_adapters(
         ("sxf", sxf_path),
         *(("dracad", dracad_path) for dracad_path in dracad_paths),
         *(("tfas", tfas_path) for tfas_path in tfas_paths),
+        ("ncz", ncz_path),
     ]
 
 

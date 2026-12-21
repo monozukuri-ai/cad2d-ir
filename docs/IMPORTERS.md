@@ -26,6 +26,7 @@ The registry in `cad2d_ir.importers.registry` currently dispatches:
 | ICD (iCAD SX) | `.icd` | implemented (2D drawing area) | `icadkit>=0.3.10,<0.4` |
 | DRA-CAD | `.mpz`, `.mps`, `.mpx`, `.mpuw` | implemented (2D, as drawn) | `ezdracad>=0.1.0a5,<0.2` |
 | Tfas | `.tfs`, `.tfx`, `.tft` | implemented (model layout, as drawn) | `eztfas>=0.1.0a2,<0.2` |
+| Netcad NCZ | `.ncz` | implemented (model space, 2D) | `ezncz>=0.1.0a2,<0.2` |
 
 ## JWW vertical slice
 
@@ -981,3 +982,65 @@ drawn (`TFAS_STYLES_UNAVAILABLE`).
 
 Not converted: the symbols at the ends of grid lines, fills of building
 elements, and the sheets of print layouts with their windows onto the model.
+
+## Netcad NCZ adapter
+
+`convert_ncz_file_to_ir` / `ncz_document_to_ir` read a Netcad NCZ drawing
+through `ezncz` (`cad2d-ir[ncz]`). `limits` takes an `ezncz.ParseLimits`. With
+`strict` the reader rejects records it does not know; without it they are
+left out and counted (`NCZ_UNKNOWN_RECORDS_SKIPPED`).
+
+An NCZ drawing is one model space in map coordinates, with libraries of named
+definitions beside it. The adapter converts the model space:
+
+| NCZ source | IR mapping | Notes |
+| --- | --- | --- |
+| layer | layer of the same name | the colour is the one the drawing gives the layer. A layer that was not displayed when the drawing was saved is a hidden layer (`NCZ_HIDDEN_LAYERS`); a name used twice, also in another case, gets ` (2)` |
+| point | `POINT` | its name is not drawn (`NCZ_LABELS_NOT_DRAWN`) |
+| line | `LINE` | |
+| circle | `CIRCLE` | |
+| arc | `ARC`, or `CIRCLE` for a full turn | counter-clockwise from its start angle |
+| text | `TEXT` | `halign` is `left` and `valign` is `baseline`: the stored position is the lower left corner of the stored box of a text for every alignment code of the file |
+| polyline, polygon, rectangle, map sheet, triangle | `LWPOLYLINE` | a first point stored again at the end of a closed path is left out. Labels (parcel numbers, sheet names) are not drawn |
+| clothoid | `LWPOLYLINE` | the points `ezncz` samples; `approximation` records it |
+| sampled curve | `LWPOLYLINE`, one for each drawn piece | two flagged samples in a row mark a gap |
+| symbol | `INSERT` of a block `NCZ_SYMBOL_<library>_<code>` | the file names an external symbol library and a code and does not hold the shape. The block is a circle with a cross for a symbol of size 1 (`NCZ_SYMBOL_PROXY`) |
+| insert of a definition | `INSERT` of a block built from the members of the definition | scales can be negative. An insert whose definition cannot be used is left out (`NCZ_INSERT_UNRESOLVED`) |
+| smart object | not converted | plan notes, legends, scale bars (`NCZ_SMART_OBJECTS_SKIPPED`) |
+| table cell or rule without a position | not converted | `NCZ_TABLE_ENTRIES_SKIPPED` |
+
+Coordinates are kept as stored: X is the easting and Y the northing. The file
+names no unit. They are taken as metres (`header.units` is `m`,
+`NCZ_UNITS_ASSUMED`). Where the file says that its projection is geographic, or
+a drawing of a few units lies inside the range of longitudes and latitudes and
+names no projection, the coordinates are degrees and `header.units` is
+`unitless` (`NCZ_GEOGRAPHIC_COORDINATES`). Elevations are left out
+(`NCZ_ELEVATION_DROPPED`). `header.metadata.ncz` has the producer version, what
+the file states about its coordinate system and the part of the drawing that
+was on screen when it was saved.
+
+`ezncz` reads whether a layer was displayed for drawings saved by Netcad 8. In
+an older drawing every layer is shown (`NCZ_LAYER_STATE_UNKNOWN`). Where every
+layer that carries geometry is stored as not displayed, the stored state does
+not describe a view and all layers are shown (`NCZ_ALL_LAYERS_HIDDEN`).
+
+The colour of an entity is an index into the palette of Netcad. `ezncz` knows
+the colour of an index from the layer table of the drawing and from its own
+table. Where it does not, the entity takes the colour of its layer
+(`NCZ_COLOR_UNMAPPED`). Colours are `#RRGGBB`. Black and white are ACI 7, the
+colour that contrasts with the background.
+
+A line style with a simple pattern of dashes and gaps becomes the line type
+`NCZ_LINE_<index>`, with the stored numbers as its lengths. Any other style is
+a continuous line (`NCZ_LINE_STYLE_APPROXIMATED`).
+
+A closed path can carry a mark that Netcad may paint it. What decides the
+painting is not known, so only the outline is drawn (`NCZ_FILL_NOT_DRAWN`).
+
+With `entity_provenance`, `source.id` of an entity is the offset of its record
+in the file and `metadata.ncz` keeps its label, its class name and key, the
+elevation of a point and the fill mark.
+
+Not converted: definitions that the model space does not place
+(`NCZ_DEFINITIONS_NOT_PLACED`), fonts, the shapes of symbols, database
+references and the embedded preview.

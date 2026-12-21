@@ -93,6 +93,7 @@ def build_parser() -> argparse.ArgumentParser:
             "jws",
             "jwk",
             "mi",
+            "ncz",
             "pdf",
             "sxf",
             "tfas",

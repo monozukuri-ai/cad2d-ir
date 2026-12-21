@@ -753,6 +753,43 @@ def convert_sxf_file_to_ir(
     )
 
 
+def convert_ncz_file_to_ir(
+    path: str | Path,
+    *,
+    ir_version: str = CURRENT_IR_VERSION,
+    validate: bool = True,
+    strict: bool = True,
+    entity_provenance: bool = True,
+    limits: Any = None,
+    source_name: str | None = None,
+) -> ImportResult:
+    """Convert a Netcad NCZ drawing directly to IR.
+
+    Requires the ``ncz`` extra (``ezncz``). The model space is converted in
+    the stored map coordinates, X being the easting and Y the northing, taken
+    as metres; elevations are left out. A layer that was not displayed when
+    the drawing was saved is a hidden layer. Symbols of external libraries
+    become inserts of a generic block, and smart objects are left out. What
+    the file states about its producer and its coordinate system is in
+    ``header.metadata.ncz``. ``limits`` is an ``ezncz.ParseLimits``.
+    ``source_name`` is the name the drawing has for its user when ``path`` is
+    a copy under another name.
+    """
+    from cad2d_ir.importers.ncz import convert_ncz_file_to_ir as import_ncz
+
+    return import_ncz(
+        path,
+        options=ImportOptions(
+            ir_version=ir_version,
+            validate=validate,
+            strict=strict,
+            entity_provenance=entity_provenance,
+        ),
+        limits=limits,
+        source_name=source_name,
+    )
+
+
 def convert_tfas_file_to_ir(
     path: str | Path,
     *,

@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.23.0
+
+- Netcad NCZ: new importer for Netcad drawings (`.ncz`),
+  `convert_ncz_file_to_ir` / `ncz_document_to_ir`, on `ezncz`
+  (`pip install "cad2d-ir[ncz]"`, also part of `cad2d-ir[all]`). The registry
+  and the CLI know the format as `ncz`, and `source.format` can be `"ncz"`.
+  The model space is converted in the stored map coordinates, X being the
+  easting and Y the northing, taken as metres; elevations are left out. A
+  layer keeps its name and colour, and a layer that was not displayed when the
+  drawing was saved is a hidden layer (drawings saved by Netcad 8; an older
+  drawing shows every layer). Points, lines, circles, arcs and texts keep
+  their kind; polylines, polygons, rectangles, map sheets, triangles,
+  clothoids and sampled curves become `LWPOLYLINE`. A symbol of an external
+  library becomes an `INSERT` of a block with a circle and a cross, and an
+  insert of a definition an `INSERT` of a block built from its members. Smart
+  objects, table cells without a position, the names of points, the labels of
+  paths and the painting of closed paths are not converted; each is counted
+  in a diagnostic. What the file states about its producer and its coordinate
+  system is in `header.metadata.ncz`. See "Netcad NCZ adapter" in
+  docs/IMPORTERS.md and the `NCZ_*` diagnostics. IR version unchanged.
+
 ## 0.22.1
 
 - EDRW: a text follows the baseline its writer stored. eDrawings' writers

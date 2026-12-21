@@ -278,6 +278,33 @@ sheets in `details`:
 | `TFAS_TEXT_ANCHOR_UNKNOWN` | info | assumed | A text has an alignment that is not identified; its insertion point was taken as the lower left corner. `details.codes` has the stored codes. |
 | `TFAS_TEXT_VERTICAL_IGNORED` | info | normalized | A text in a font for vertical writing is laid out horizontally. |
 
+## Netcad NCZ diagnostics
+
+The NCZ adapter (`ezncz`) reports per drawing, with the number of entities or
+layers in `details`:
+
+| Code | Severity | Action | Condition |
+| --- | --- | --- | --- |
+| `NCZ_ALL_LAYERS_HIDDEN` | warning | assumed | Every layer that carries geometry is stored as not displayed, so nothing would be drawn; all layers are shown. |
+| `NCZ_COLOR_UNMAPPED` | info | assumed | Entities have a colour index whose colour is not known; they take the colour of their layer. `details.indices` has the number of entities by index. |
+| `NCZ_DEFINITIONS_NOT_PLACED` | info | skipped | Named definitions that the model space does not place are left out. |
+| `NCZ_DEGENERATE_SKIPPED` | info | skipped | Entities without an extent (a radius or a size of zero, an empty text, a path of one point) are left out. `details.kinds` has the number by kind. |
+| `NCZ_ELEVATION_DROPPED` | warning | projected | Entities have elevations; the drawing is projected to the XY plane and the elevations are left out. With entity provenance the elevation of a point is in `metadata.ncz.elevation`. |
+| `NCZ_ENTITY_CONVERSION_FAILED` | error | skipped | An entity could not be converted (non-strict mode); it was skipped. Past twenty entities, one more diagnostic carries the total in `details.count`. |
+| `NCZ_FILL_NOT_DRAWN` | info | approximated | Closed paths carry a mark that Netcad may paint them. What decides the painting is not known; only the outlines are drawn. |
+| `NCZ_GEOGRAPHIC_COORDINATES` | warning | assumed | The coordinates are longitudes and latitudes in degrees; they are kept as they are and `header.units` is `unitless`. |
+| `NCZ_HIDDEN_LAYERS` | info | normalized | Layers that were not displayed when the drawing was saved are hidden layers. `details.layers` lists them. |
+| `NCZ_INSERT_UNRESOLVED` | warning | skipped | An insert is left out: its definition is missing, is not the only one of its name, places itself, or has a scale of zero. |
+| `NCZ_LABELS_NOT_DRAWN` | info | skipped | Names of points and labels of paths (parcel numbers, sheet names) are not drawn. With entity provenance they are in `metadata.ncz.label`. |
+| `NCZ_LAYER_STATE_UNKNOWN` | info | assumed | The drawing was saved by a Netcad before version 8, or names none. Whether a layer was displayed is not read for it, and every layer is shown. |
+| `NCZ_LINE_STYLE_APPROXIMATED` | info | approximated | Entities use line styles without a simple dash pattern; they are drawn as continuous lines. `details.styles` has the number of entities by style. |
+| `NCZ_READER_NOTES` | info | normalized | `ezncz` noted irregularities of the file while reading it, such as a count in the header that differs from the records. `details.codes` has the number by kind. |
+| `NCZ_SMART_OBJECTS_SKIPPED` | warning | skipped | Smart objects (plan notes, legends, scale bars) are left out. `details.owners` has the number by kind. |
+| `NCZ_SYMBOL_PROXY` | warning | approximated | Symbols refer to symbol libraries outside the file; each is drawn as a circle with a cross at its position, size and rotation. |
+| `NCZ_TABLE_ENTRIES_SKIPPED` | warning | skipped | Cells and rules of graphical tables that have no position in the drawing are left out. |
+| `NCZ_UNITS_ASSUMED` | info | assumed | The file names no unit; the coordinates are taken as metres, X being the easting and Y the northing. |
+| `NCZ_UNKNOWN_RECORDS_SKIPPED` | warning | skipped | Records of kinds that `ezncz` does not read are left out (non-strict mode). |
+
 ## HP-GL diagnostics
 
 | Code | Severity | Action | Condition |

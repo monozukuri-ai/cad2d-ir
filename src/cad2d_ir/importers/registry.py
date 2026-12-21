@@ -38,6 +38,8 @@ _SUFFIX_TO_FORMAT = {
     ".mps": "dracad",
     ".mpx": "dracad",
     ".mpuw": "dracad",
+    # Netcad drawing
+    ".ncz": "ncz",
     ".p21": "sxf",
     ".pdf": "pdf",
     ".sfc": "sxf",
@@ -214,5 +216,10 @@ def import_file(
         from cad2d_ir.importers.tfas import convert_tfas_file_to_ir
 
         return convert_tfas_file_to_ir(source_path, options=import_options)
+
+    if normalized_format == "ncz":
+        from cad2d_ir.importers.ncz import convert_ncz_file_to_ir
+
+        return convert_ncz_file_to_ir(source_path, options=import_options)
 
     raise UnsupportedSourceFormatError(f"Unsupported source format: {source_format!r}")

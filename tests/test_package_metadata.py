@@ -29,6 +29,7 @@ ADAPTER_PACKAGES = {
     "idw": "inventor-kit",
     "jww": "ezjww",
     "mi": "ezmi2d",
+    "ncz": "ezncz",
     "pdf": "pypdfium2",
     "sxf": "ezsxf",
     "tfas": "eztfas",
