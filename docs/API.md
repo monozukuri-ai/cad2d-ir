@@ -92,9 +92,10 @@ millimetres; the drawing scale and the paper are in `header.metadata.tfas`
 NCZ import reads Netcad drawings through `ezncz` (`cad2d-ir[ncz]`); `limits`
 takes an `ezncz.ParseLimits`. The model space is converted in the stored map
 coordinates, taken as metres, without elevations. A layer that was not
-displayed when the drawing was saved is a hidden layer. Symbols of external
-libraries become inserts of a generic block and smart objects are left out
-(see "Netcad NCZ adapter" in docs/IMPORTERS.md).
+displayed when the drawing was saved is a hidden layer. The names of points
+and of closed polygons become texts. Symbols of external libraries become
+inserts of a generic block and smart objects are left out (see "Netcad NCZ
+adapter" in docs/IMPORTERS.md).
 
 `DxfToIrResult` contains `document`, `diagnostics`,
 `warnings`, and an `encoding` convenience property for file input.

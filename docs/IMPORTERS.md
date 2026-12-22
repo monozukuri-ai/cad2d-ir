@@ -996,12 +996,12 @@ definitions beside it. The adapter converts the model space:
 | NCZ source | IR mapping | Notes |
 | --- | --- | --- |
 | layer | layer of the same name | the colour is the one the drawing gives the layer. A layer that was not displayed when the drawing was saved is a hidden layer (`NCZ_HIDDEN_LAYERS`); a name used twice, also in another case, gets ` (2)` |
-| point | `POINT` | its name is not drawn (`NCZ_LABELS_NOT_DRAWN`) |
+| point | `POINT` | its name becomes a `TEXT` (see the names below) |
 | line | `LINE` | |
 | circle | `CIRCLE` | |
 | arc | `ARC`, or `CIRCLE` for a full turn | counter-clockwise from its start angle |
 | text | `TEXT` | `halign` is `left` and `valign` is `baseline`: the stored position is the lower left corner of the stored box of a text for every alignment code of the file |
-| polyline, polygon, rectangle, map sheet, triangle | `LWPOLYLINE` | a first point stored again at the end of a closed path is left out. Labels (parcel numbers, sheet names) are not drawn |
+| polyline, polygon, rectangle, map sheet, triangle | `LWPOLYLINE` | a first point stored again at the end of a closed path is left out. The name of a closed polygon becomes a `TEXT` (see the names below); the label of an open path, a rectangle or a map sheet is not drawn (`NCZ_LABELS_NOT_DRAWN`) |
 | clothoid | `LWPOLYLINE` | the points `ezncz` samples; `approximation` records it |
 | sampled curve | `LWPOLYLINE`, one for each drawn piece | two flagged samples in a row mark a gap |
 | symbol | `INSERT` of a block `NCZ_SYMBOL_<library>_<code>` | the file names an external symbol library and a code and does not hold the shape. The block is a circle with a cross for a symbol of size 1 (`NCZ_SYMBOL_PROXY`) |
@@ -1037,9 +1037,33 @@ a continuous line (`NCZ_LINE_STYLE_APPROXIMATED`).
 A closed path can carry a mark that Netcad may paint it. What decides the
 painting is not known, so only the outline is drawn (`NCZ_FILL_NOT_DRAWN`).
 
+A point and a closed polygon can carry a name: a point number, a parcel
+number. The file holds the name and no position for it, because Netcad writes
+the names itself where its user asks for them. The adapter writes them as
+`TEXT` entities after the other entities, on the layer and in the colour of
+what they name (`NCZ_NAMES_DRAWN`):
+
+| Name of | `TEXT` |
+| --- | --- |
+| a point | `halign` `center`, `valign` `baseline`; `insert` is a quarter of the height above the point |
+| a closed polygon | `halign` `center`, `valign` `middle`; `insert` is on the horizontal line through the middle of the height of the polygon, in the middle of the longest stretch of that line inside the polygon. Of a name in the form block/parcel the parcel is written |
+
+The place of the name of a polygon and its size follow prints made by Netcad;
+the place of the name of a point follows the texts Netcad generates for point
+names. The size is a setting of the user of Netcad; it is not read from the
+file. The texts are 1.5 drawing units high (the height of a capital), not more
+than a twentieth of the larger side of the drawing, and in a drawing in
+degrees a hundredth of that side. Whether Netcad showed the names when the
+drawing was saved is not read either, so every name is written. A name that the drawing already holds as
+a text, within four heights of the point or inside the polygon (the whole name
+or the parcel), is taken to be written already and is not written again.
+Labels of open paths, rectangles and map sheets, and names inside definitions,
+are not drawn (`NCZ_LABELS_NOT_DRAWN`).
+
 With `entity_provenance`, `source.id` of an entity is the offset of its record
 in the file and `metadata.ncz` keeps its label, its class name and key, the
-elevation of a point and the fill mark.
+elevation of a point and the fill mark. The `TEXT` of a name has the
+`source.id` of what it names and `metadata.ncz.name_of` (`point` or `area`).
 
 Not converted: definitions that the model space does not place
 (`NCZ_DEFINITIONS_NOT_PLACED`), fonts, the shapes of symbols, database

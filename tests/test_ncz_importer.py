@@ -273,6 +273,10 @@ def test_file_converts_in_map_coordinates() -> None:
         ("LWPOLYLINE", "CURVE", "YOL"),
         ("LWPOLYLINE", "CLOTHOID", "YOL"),
         ("INSERT", "INSERT", "NOKTA"),
+        # The names of the point and of the two parcels, after the entities.
+        ("TEXT", "POINT", "NOKTA"),
+        ("TEXT", "POLYGON", "PARSEL"),
+        ("TEXT", "POLYGON", "PARSEL"),
     ]
     assert len({item["id"] for item in entities}) == len(entities)
 
@@ -342,7 +346,7 @@ def test_file_converts_in_map_coordinates() -> None:
         ("LINE", 0),
     ]
 
-    rectangle, triangle, piece, other, spiral, placed = entities[14:]
+    rectangle, triangle, piece, other, spiral, placed = entities[14:20]
     assert rectangle["vertices"] == [
         [E0 + 15, N0 + 15],
         [E0 + 25, N0 + 15],
@@ -373,6 +377,31 @@ def test_file_converts_in_map_coordinates() -> None:
     assert blocks["KUYU"]["metadata"] == {"ncz": {"definition": 0}}
     assert [m["kind"] for m in blocks["KUYU"]["entities"]] == ["CIRCLE", "LINE"]
 
+    point_name, first_name, second_name = entities[20:]
+    assert point_name == {
+        "id": point_name["id"],
+        "kind": "TEXT",
+        "layer": "NOKTA",
+        # Centred above the point, a quarter of the height away.
+        "insert": [E0 + 10, N0 + 10 + 0.375],
+        "height": 1.5,
+        "rotation": 0.0,
+        "text": "N.1",
+        "halign": "center",
+        "valign": "baseline",
+        "source": named["source"],
+        "metadata": {"ncz": {"name_of": "point"}},
+    }
+    # Of block/parcel the parcel is written, in the middle of the parcel.
+    assert (first_name["text"], second_name["text"]) == ("1", "2")
+    assert first_name["insert"] == [E0 + 30, N0 + 25]
+    assert second_name["insert"] == [E0 + 70, N0 + 25]
+    for item, polygon in ((first_name, parcel), (second_name, repeated)):
+        assert (item["halign"], item["valign"]) == ("center", "middle")
+        assert item["height"] == 1.5 and item["layer"] == "PARSEL"
+        assert item["source"] == polygon["source"]
+        assert item["metadata"] == {"ncz": {"name_of": "area"}}
+
     assert result.statistics == {
         "source_format": "ncz",
         "producer_version": "8.5.0",
@@ -388,8 +417,11 @@ def test_file_converts_in_map_coordinates() -> None:
         "smart_objects": 1,
         "table_entries": 2,
         "fill_marks": 1,
-        "labels_not_drawn": 5,
-        "converted_entities": 20,
+        "names_drawn": 3,
+        "names_already_text": 0,
+        # The name of the map sheet and the label of the rectangle.
+        "labels_not_drawn": 2,
+        "converted_entities": 23,
         "converted_entity_counts": {
             "ARC": 1,
             "CIRCLE": 2,
@@ -397,7 +429,7 @@ def test_file_converts_in_map_coordinates() -> None:
             "LINE": 2,
             "LWPOLYLINE": 9,
             "POINT": 2,
-            "TEXT": 1,
+            "TEXT": 4,
         },
         "skipped_entities": 5,
         "skipped_entity_counts": {
@@ -415,6 +447,7 @@ def test_file_converts_in_map_coordinates() -> None:
         "NCZ_SYMBOL_PROXY": ("warning", "approximated"),
         "NCZ_SMART_OBJECTS_SKIPPED": ("warning", "skipped"),
         "NCZ_TABLE_ENTRIES_SKIPPED": ("warning", "skipped"),
+        "NCZ_NAMES_DRAWN": ("info", "converted"),
         "NCZ_LABELS_NOT_DRAWN": ("info", "skipped"),
         "NCZ_FILL_NOT_DRAWN": ("info", "approximated"),
         "NCZ_COLOR_UNMAPPED": ("info", "assumed"),
@@ -434,7 +467,14 @@ def test_file_converts_in_map_coordinates() -> None:
         "count": 1,
         "owners": {"unnamed": 1},
     }
-    assert found["NCZ_LABELS_NOT_DRAWN"].details == {"points": 1, "paths": 4}
+    assert found["NCZ_NAMES_DRAWN"].details == {
+        "points": 1,
+        "areas": 2,
+        "parcel_part": 2,
+        "already_text": 0,
+        "height": 1.5,
+    }
+    assert found["NCZ_LABELS_NOT_DRAWN"].details == {"points": 0, "paths": 2}
     assert found["NCZ_COLOR_UNMAPPED"].details == {"count": 1, "indices": {"248": 1}}
     assert found["NCZ_LINE_STYLE_APPROXIMATED"].details == {
         "count": 1,
@@ -469,7 +509,9 @@ def test_file_without_entity_provenance() -> None:
         "symbol" in document["tables"]["blocks"]["NCZ_SYMBOL_1_300"]["metadata"]["ncz"]
     )
     assert document["source"]["sha256"] == FIXTURE_SHA256
-    assert result.statistics["converted_entities"] == 20
+    assert result.statistics["converted_entities"] == 23
+    # The names are texts like any other.
+    assert [item["text"] for item in document["entities"][20:]] == ["N.1", "1", "2"]
 
 
 def test_drawing_of_an_older_netcad_shows_every_layer(tmp_path: Path) -> None:
@@ -533,7 +575,7 @@ def test_every_code_of_the_adapter_is_in_the_catalog() -> None:
         encoding="utf-8"
     )
     catalog = {code for code in DIAGNOSTIC_CODES if code.startswith("NCZ_")}
-    assert len(catalog) == 19
+    assert len(catalog) == 20
     for code in catalog:
         assert f'"{code}"' in source
         assert DIAGNOSTIC_CODES[code].adapter == "NCZ import"
@@ -817,7 +859,7 @@ def test_paths_and_the_gaps_of_a_sampled_curve() -> None:
             ]
         )
     )
-    marked, repeated, opened, a, b, c, ring, tail = result.document["entities"]
+    marked, repeated, opened, a, b, c, ring, tail, name = result.document["entities"]
     assert marked["closed"] is True and marked["metadata"]["ncz"]["fill_mark"] is True
     assert repeated["closed"] is True and len(repeated["vertices"]) == 4
     # The mark of a path that is not closed is not a fill.
@@ -827,9 +869,278 @@ def test_paths_and_the_gaps_of_a_sampled_curve() -> None:
     assert ring["closed"] is True and len(ring["vertices"]) == 4
     assert tail["vertices"] == [[1.0, 0.0], [2.0, 0.0]]
     assert diagnostic(result, "NCZ_FILL_NOT_DRAWN").details == {"count": 1}
-    assert diagnostic(result, "NCZ_LABELS_NOT_DRAWN").details == {
-        "points": 0,
-        "paths": 1,
+    # The name of the marked polygon, after the entities.
+    assert (name["kind"], name["text"], name["insert"]) == ("TEXT", "3", [2.0, 2.0])
+    assert "NCZ_LABELS_NOT_DRAWN" not in codes(result)
+
+
+# ---------------------------------------------------------------------------
+# Names of points and areas
+
+
+def test_names_of_points_and_areas_are_written() -> None:
+    # An L: the horizontal line through the middle of its height (y = 30) runs
+    # inside it from x = 0 to x = 20, away from its centre of gravity.
+    ell = [
+        (0.0, 0.0),
+        (60.0, 0.0),
+        (60.0, 20.0),
+        (20.0, 20.0),
+        (20.0, 60.0),
+        (0.0, 60.0),
+    ]
+    # A U: the line (y = 20) runs inside it twice, 10 and 30 long.
+    you = [
+        (100.0, 0.0),
+        (160.0, 0.0),
+        (160.0, 40.0),
+        (130.0, 40.0),
+        (130.0, 10.0),
+        (110.0, 10.0),
+        (110.0, 40.0),
+        (100.0, 40.0),
+    ]
+    result = convert(
+        Drawing(
+            [
+                path("POLYGON", *ell, label="104/7", layer_id=1),
+                path("POLYGON", *you, label=" K12 ", color=4),
+                # The first point stored again at the end, and more than one "/".
+                path("POLYGON", *ell[:3], ell[0], label="5/6/7"),
+                entity("POINT", (200.0, 50.0, 12.0), label="P.1", layer_id=1),
+                # A name of blanks is no name.
+                entity("POINT", (210.0, 50.0), label="\x01 "),
+                entity("POINT", (220.0, 50.0), label="2", color=248),
+            ],
+            layers=[layer(0, "0"), layer(1, "ADA", visible=False, rgb=(0, 0, 255))],
+        )
+    )
+    entities = result.document["entities"]
+    assert [item["kind"] for item in entities] == [
+        "LWPOLYLINE",
+        "LWPOLYLINE",
+        "LWPOLYLINE",
+        "POINT",
+        "POINT",
+        "POINT",
+        "TEXT",
+        "TEXT",
+        "TEXT",
+        "TEXT",
+        "TEXT",
+    ]
+    first, second, areas = entities[6], entities[7], entities[8:]
+    # Names of points: centred above the point, on the layer of the point.
+    assert (first["text"], first["insert"]) == ("P.1", [200.0, 50.375])
+    assert (first["halign"], first["valign"]) == ("center", "baseline")
+    assert first["layer"] == "ADA" and "color" not in first
+    assert first["source"]["kind"] == "POINT"
+    # A colour index without a known colour is the colour of the layer; the
+    # point is counted for it once, not again for its name.
+    assert (second["text"], second["insert"]) == ("2", [220.0, 50.375])
+    assert "color" not in second
+    assert diagnostic(result, "NCZ_COLOR_UNMAPPED").details["count"] == 1
+    # Names of areas: on the horizontal line through the middle of the height,
+    # in the middle of the longest stretch inside the area.
+    assert [(item["text"], item["insert"]) for item in areas] == [
+        ("7", [10.0, 30.0]),
+        ("K12", [145.0, 20.0]),
+        # A triangle: from the slanted side (x = 30) to the upright one.
+        ("5/6/7", [45.0, 10.0]),
+    ]
+    for item in areas:
+        assert (item["halign"], item["valign"]) == ("center", "middle")
+        assert item["height"] == 1.5 and item["rotation"] == 0.0
+        assert item["metadata"] == {"ncz": {"name_of": "area"}}
+    assert areas[0]["layer"] == "ADA" and "color" not in areas[0]
+    # A name takes the colour of what it names.
+    assert areas[1]["layer"] == "0" and areas[1]["color"] == "#FF0000"
+    # The whole name stays with the polygon.
+    assert entities[0]["metadata"]["ncz"]["label"] == "104/7"
+
+    names = diagnostic(result, "NCZ_NAMES_DRAWN")
+    assert (names.severity, names.action) == ("info", "converted")
+    assert names.details == {
+        "points": 2,
+        "areas": 3,
+        "parcel_part": 1,
+        "already_text": 0,
+        "height": 1.5,
+    }
+    assert "NCZ_LABELS_NOT_DRAWN" not in codes(result)
+    assert result.statistics["names_drawn"] == 5
+    assert result.statistics["converted_entity_counts"]["TEXT"] == 5
+    # The names of a layer that is not displayed are on that layer.
+    hidden = diagnostic(result, "NCZ_HIDDEN_LAYERS")
+    assert hidden.details == {"count": 1, "entities": 4, "layers": ["ADA"]}
+
+    plain = convert(
+        Drawing([path("POLYGON", *ell, label="104/7")]), entity_provenance=False
+    ).document["entities"]
+    assert plain[1]["text"] == "7"
+    assert "source" not in plain[1] and "metadata" not in plain[1]
+
+
+def test_name_that_is_a_text_already_is_not_written_again() -> None:
+    square = [(0.0, 0.0), (40.0, 0.0), (40.0, 40.0), (0.0, 40.0)]
+    east = [(x + 50.0, y) for x, y in square]
+    north = [(x, y + 50.0) for x, y in square]
+    far = [(x + 50.0, y + 50.0) for x, y in square]
+    result = convert(
+        Drawing(
+            [
+                # The whole name as a text inside the parcel.
+                path("POLYGON", *square, label="101/1"),
+                text("101/1", (5.0, 30.0)),
+                # The parcel alone as a text inside the parcel.
+                path("POLYGON", *east, label="101/2"),
+                text(" 2 ", (60.0, 5.0)),
+                # The same text outside the parcel does not count.
+                path("POLYGON", *north, label="101/3"),
+                text("3", (45.0, 60.0)),
+                # Another text inside the parcel does not count.
+                path("POLYGON", *far, label="101/4"),
+                text("Park", (60.0, 60.0)),
+                # The number of a point as a text beside it, and too far away.
+                entity("POINT", (100.0, 0.0), label="18"),
+                text("18", (101.0, 3.0)),
+                entity("POINT", (100.0, 50.0), label="19"),
+                text("19", (100.0, 56.5)),
+            ]
+        )
+    )
+    written = [
+        (item["text"], item["insert"])
+        for item in result.document["entities"]
+        if (item.get("metadata") or {}).get("ncz", {}).get("name_of")
+    ]
+    assert written == [
+        ("19", [100.0, 50.375]),
+        ("3", [20.0, 70.0]),
+        ("4", [70.0, 70.0]),
+    ]
+    assert diagnostic(result, "NCZ_NAMES_DRAWN").details == {
+        "points": 1,
+        "areas": 2,
+        "parcel_part": 2,
+        "already_text": 3,
+        "height": 1.5,
+    }
+    assert result.statistics["names_already_text"] == 3
+
+    # Where every name is a text already, the note still says so.
+    only = convert(
+        Drawing([path("POLYGON", *square, label="7"), text("7", (5.0, 5.0))])
+    )
+    assert len(only.document["entities"]) == 2
+    assert diagnostic(only, "NCZ_NAMES_DRAWN").details["already_text"] == 1
+
+
+def test_names_that_are_the_same_string_are_told_apart_by_place() -> None:
+    """Parcel 1 of every block: the texts of one string are searched by place."""
+    square = [(0.0, 0.0), (40.0, 0.0), (40.0, 40.0), (0.0, 40.0)]
+    items = []
+    for block in range(12):
+        ring = [(x + 50.0 * block, y) for x, y in square]
+        items.append(path("POLYGON", *ring, label=f"{100 + block}/1"))
+        # Every other parcel has its number as a text; on the edge counts too
+        # in x, and a text above the parcel does not count.
+        if block % 2 == 0:
+            items.append(text("1", (50.0 * block, 20.0)))
+        else:
+            items.append(text("1", (50.0 * block + 20.0, 45.0)))
+        items.append(entity("POINT", (50.0 * block, -20.0), label="K"))
+        if block % 3 == 0:
+            items.append(text("K", (50.0 * block + 6.0, -20.0)))
+    result = convert(Drawing(items))
+    written = [
+        (item["text"], item["insert"])
+        for item in result.document["entities"]
+        if (item.get("metadata") or {}).get("ncz", {}).get("name_of")
+    ]
+    # Points first (those without a text within four heights), then areas.
+    assert written == [
+        *[("K", [50.0 * block, -19.625]) for block in range(12) if block % 3],
+        *[("1", [50.0 * block + 20.0, 20.0]) for block in range(1, 12, 2)],
+    ]
+    assert diagnostic(result, "NCZ_NAMES_DRAWN").details == {
+        "points": 8,
+        "areas": 6,
+        "parcel_part": 6,
+        "already_text": 10,
+        "height": 1.5,
+    }
+
+
+def test_labels_whose_place_is_not_known_are_not_drawn() -> None:
+    square = [(0.0, 0.0), (40.0, 0.0), (40.0, 40.0), (0.0, 40.0)]
+    result = convert(
+        Drawing(
+            [
+                path("POLYLINE", *square[:3], label="Yol"),
+                path("RECTANGLE", *square, label="Bina"),
+                path("MAP_SHEET", *square, label="G22"),
+                # Two points of a polygon are not an area.
+                path("POLYGON", *square[:2], label="1"),
+                insert("Parsel"),
+            ],
+            definitions={
+                "Parsel": [
+                    path("POLYGON", *square, label="101/1"),
+                    entity("POINT", (1.0, 1.0), label="P.1"),
+                ]
+            },
+        )
+    )
+    assert [item["kind"] for item in result.document["entities"]] == [
+        "LWPOLYLINE",
+        "LWPOLYLINE",
+        "LWPOLYLINE",
+        "LWPOLYLINE",
+        "INSERT",
+    ]
+    block = result.document["tables"]["blocks"]["Parsel"]
+    assert [item["kind"] for item in block["entities"]] == ["LWPOLYLINE", "POINT"]
+    assert "NCZ_NAMES_DRAWN" not in codes(result)
+    left = diagnostic(result, "NCZ_LABELS_NOT_DRAWN")
+    assert (left.severity, left.action) == ("info", "skipped")
+    assert left.details == {"points": 1, "paths": 5}
+    assert result.statistics["labels_not_drawn"] == 6
+    assert result.statistics["names_drawn"] == 0
+
+
+def test_height_of_names_in_a_small_drawing_and_in_degrees() -> None:
+    square = [(0.0, 0.0), (10.0, 0.0), (10.0, 8.0), (0.0, 8.0)]
+    # A name is not higher than a twentieth of the larger side of the drawing.
+    (_, small) = one(path("POLYGON", *square, label="1"))
+    assert small["height"] == 0.5 and small["insert"] == [5.0, 4.0]
+    # One point: the drawing has no size, and the name its usual height.
+    (_, alone) = one(entity("POINT", (3.0, 4.0), label="P"))
+    assert alone["height"] == 1.5 and alone["insert"] == [3.0, 4.375]
+
+    # In degrees a height in drawing units has no meaning: a hundredth of the
+    # larger side of the drawing.
+    degrees = convert(
+        Drawing(
+            [
+                entity("POINT", (28.0, 41.0), label="A"),
+                entity("POINT", (28.5, 41.2), label="B"),
+            ],
+            projection_code=1,
+        )
+    )
+    names = degrees.document["entities"][2:]
+    assert [item["height"] for item in names] == [0.005, 0.005]
+    assert names[0]["insert"] == [28.0, pytest.approx(41.00125)]
+    assert diagnostic(degrees, "NCZ_NAMES_DRAWN").details["height"] == 0.005
+    # Without a size there is no height to give.
+    single = convert(
+        Drawing([entity("POINT", (28.0, 41.0), label="A")], projection_code=1)
+    )
+    assert [item["kind"] for item in single.document["entities"]] == ["POINT"]
+    assert diagnostic(single, "NCZ_LABELS_NOT_DRAWN").details == {
+        "points": 1,
+        "paths": 0,
     }
 
 
@@ -935,7 +1246,8 @@ def test_what_is_left_out_is_counted() -> None:
         ),
         strict=False,
     )
-    assert [item["kind"] for item in result.document["entities"]] == ["POINT"]
+    # The point and its name.
+    assert [item["kind"] for item in result.document["entities"]] == ["POINT", "TEXT"]
     assert diagnostic(result, "NCZ_SMART_OBJECTS_SKIPPED").details == {
         "count": 3,
         "owners": {"Lejant": 1, "unnamed": 2},
@@ -944,10 +1256,6 @@ def test_what_is_left_out_is_counted() -> None:
     unknown = diagnostic(result, "NCZ_UNKNOWN_RECORDS_SKIPPED")
     assert (unknown.severity, unknown.details) == ("warning", {"count": 1})
     assert diagnostic(result, "NCZ_ELEVATION_DROPPED").details == {"count": 1}
-    assert diagnostic(result, "NCZ_LABELS_NOT_DRAWN").details == {
-        "points": 1,
-        "paths": 0,
-    }
     assert result.statistics["skipped_entity_counts"] == {
         "SMART_OBJECT": 3,
         "TABLE_ENTRY": 1,

@@ -1869,7 +1869,7 @@ DIAGNOSTIC_CODES: dict[str, DiagnosticCode] = {
         "info",
         "skipped",
         "NCZ import",
-        "Names of points and labels of paths (parcel numbers, sheet names) are not drawn. With entity provenance they are in `metadata.ncz.label`.",
+        "Labels of open paths, rectangles and map sheets, and names of points and areas inside definitions, are not drawn. With entity provenance they are in `metadata.ncz.label`.",
     ),
     "NCZ_LAYER_STATE_UNKNOWN": DiagnosticCode(
         "info",
@@ -1882,6 +1882,12 @@ DIAGNOSTIC_CODES: dict[str, DiagnosticCode] = {
         "approximated",
         "NCZ import",
         "Entities use line styles without a simple dash pattern; they are drawn as continuous lines. `details.styles` has the number of entities by style.",
+    ),
+    "NCZ_NAMES_DRAWN": DiagnosticCode(
+        "info",
+        "converted",
+        "NCZ import",
+        "Names of points and of closed polygons (point numbers, parcel numbers) became `TEXT` entities where Netcad writes them: centred above the point, and centred in the polygon on the horizontal line through the middle of its height. Of a name in the form block/parcel the parcel is written. A name that is a text of the drawing already is not written again. The size Netcad used is not read from the file; the texts are 1.5 drawing units high, less in a small drawing.",
     ),
     "NCZ_READER_NOTES": DiagnosticCode(
         "info",

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.23.1
+
+- Netcad NCZ: the names of points and of closed polygons (point numbers,
+  parcel numbers) are written. The file holds a name and no position for it,
+  because Netcad writes the names itself; the importer left them out. Each
+  now becomes a `TEXT` on the layer and in the colour of what it names: the
+  name of a point centred above the point, the name of a polygon centred on
+  the horizontal line through the middle of its height, in the middle of the
+  longest stretch of that line inside the polygon, as on prints made by
+  Netcad. Of a name in the form block/parcel the parcel is written. The texts
+  are 1.5 drawing units high; the size Netcad used, and whether it showed the
+  names, are not read from the file. A name that the drawing already holds as
+  a text at the point or inside the polygon is not written again. New diagnostic `NCZ_NAMES_DRAWN`;
+  `NCZ_LABELS_NOT_DRAWN` now counts the labels of open paths, rectangles and
+  map sheets and the names inside definitions. Statistics gain `names_drawn`
+  and `names_already_text`. See "Netcad NCZ adapter" in docs/IMPORTERS.md.
+
 ## 0.23.0
 
 - Netcad NCZ: new importer for Netcad drawings (`.ncz`),

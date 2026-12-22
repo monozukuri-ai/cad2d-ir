@@ -29,9 +29,18 @@ definitions beside it. This adapter converts the model space:
   are left out (``NCZ_DEFINITIONS_NOT_PLACED``);
 * smart objects (plan notes, legends, scale bars) and the cells of graphical
   tables that have no position are left out (``NCZ_SMART_OBJECTS_SKIPPED``,
-  ``NCZ_TABLE_ENTRIES_SKIPPED``). Names of points and labels of paths are not
-  drawn (``NCZ_LABELS_NOT_DRAWN``); with entity provenance they are kept in
-  ``metadata.ncz``;
+  ``NCZ_TABLE_ENTRIES_SKIPPED``);
+* a point and a closed polygon can carry a name (a point number, a parcel
+  number). The file holds the name and no position for it: Netcad writes the
+  names itself where its user asks for them. The name of a point becomes a
+  ``TEXT`` centred above the point, the name of a polygon a ``TEXT`` centred
+  on the middle of the stretch that the horizontal line through the middle of
+  the height of the polygon runs inside it; of a name in the form block/parcel
+  the parcel is written (``NCZ_NAMES_DRAWN``). A name that the drawing already
+  holds as a text at the point or inside the polygon is not written again.
+  Labels of open paths, rectangles and map sheets, and names inside
+  definitions, are not drawn (``NCZ_LABELS_NOT_DRAWN``); with entity
+  provenance every label is kept in ``metadata.ncz.label``;
 * the colour of an entity is an index into the palette of Netcad. Where the
   colour of an index is not known the entity takes the colour of its layer
   (``NCZ_COLOR_UNMAPPED``). Black and white are the colour that contrasts with
@@ -43,10 +52,12 @@ definitions beside it. This adapter converts the model space:
 
 from __future__ import annotations
 
+import bisect
 import hashlib
 import math
 import re
 from collections import Counter
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -77,6 +88,21 @@ _STROKED = frozenset({"LINE", "ARC", "CIRCLE", "LWPOLYLINE"})
 #: Geometry of the block that stands for a symbol of size 1.
 _SYMBOL_RADIUS = 0.38
 _SYMBOL_ARM = 0.5
+#: Height of the capitals of a name that Netcad writes at a point or in an
+#: area, in drawing units. Netcad takes the size from a setting of its user,
+#: which is not read from the file; this is the size measured on a print that
+#: Netcad made of a drawing.
+_NAME_HEIGHT = 1.5
+#: A name is not higher than this part of the larger side of the drawing.
+_NAME_EXTENT_RATIO = 1.0 / 20.0
+#: The same for a drawing in degrees, where a height in drawing units has no
+#: meaning: the names are sized to be read with the whole drawing in view.
+_NAME_GEOGRAPHIC_RATIO = 1.0 / 100.0
+#: The base line of the name of a point is this many heights above the point.
+_POINT_NAME_GAP = 0.25
+#: A text with the name of a point within this many heights of the point is
+#: the name, written in the drawing already.
+_POINT_NAME_NEAR = 4.0
 
 
 @dataclass(slots=True)
@@ -112,6 +138,12 @@ class _ConversionContext:
     smart_owners: Counter[str] = field(default_factory=Counter)
     #: Layer id -> entities of the model space on it.
     layer_usage: Counter[int] = field(default_factory=Counter)
+    #: Points of the model space that carry a name, with their position.
+    named_points: list[tuple[Any, list[float]]] = field(default_factory=list)
+    #: Closed polygons of the model space that carry a name, with their ring.
+    named_areas: list[tuple[Any, list[list[float]]]] = field(default_factory=list)
+    #: Contents of the texts of the model space -> where they are.
+    text_positions: dict[str, list[tuple[float, float]]] = field(default_factory=dict)
     failures: int = 0
     next_entity_number: int = 1
 
@@ -200,9 +232,11 @@ def ncz_document_to_ir(
     entities: list[dict[str, Any]] = []
     for entity in document:
         _convert_entity_safe(entity, context, entities)
+    units, geographic = _units(document)
+    name_height = _name_height(document, geographic)
+    _draw_names(context, entities, name_height)
 
     hidden_layers = _settle_layer_visibility(context)
-    units, geographic = _units(document)
     version = str(document.version) if document.version else None
 
     header_metadata: dict[str, Any] = {"definitions": len(document.definitions)}
@@ -250,7 +284,9 @@ def ncz_document_to_ir(
         "entities": entities,
     }
 
-    _append_summary_diagnostics(context, version, hidden_layers, geographic)
+    _append_summary_diagnostics(
+        context, version, hidden_layers, geographic, name_height
+    )
     if import_options.validate:
         validate_ir(ir_document)
 
@@ -271,6 +307,8 @@ def ncz_document_to_ir(
         "smart_objects": counts["smart_objects"],
         "table_entries": counts["table_entries"],
         "fill_marks": counts["fill_marks"],
+        "names_drawn": counts["point_names"] + counts["area_names"],
+        "names_already_text": counts["names_already_text"],
         "labels_not_drawn": counts["point_labels"] + counts["path_labels"],
         "converted_entities": len(entities),
         "converted_entity_counts": {
@@ -531,9 +569,13 @@ def _convert_entity(
         return
     position = _xy(points[0])
     if kind == "POINT":
-        if entity.label:
-            context.counts["point_labels"] += 1
         out.append({**_common(entity, "POINT", context), "position": position})
+        if _name(entity.label):
+            if context.building:
+                # A name inside a definition: where an insert shows it is not known.
+                context.counts["point_labels"] += 1
+            else:
+                context.named_points.append((entity, position))
     elif kind == "LINE":
         out.append(
             {
@@ -550,6 +592,10 @@ def _convert_entity(
         geometry = _text(entity, position, context)
         if geometry is not None:
             out.append({**_common(entity, "TEXT", context), **geometry})
+            if not context.building:
+                context.text_positions.setdefault(
+                    str(geometry["text"]).strip(), []
+                ).append((position[0], position[1]))
     elif kind == "SYMBOL":
         size = float(entity.size)
         if not (math.isfinite(size) and size > 0):
@@ -725,8 +771,6 @@ def _convert_path(
     fill_mark = kind in ("POLYLINE", "POLYGON") and closed and bool(entity.filled)
     if fill_mark:
         context.counts["fill_marks"] += 1
-    if entity.label:
-        context.counts["path_labels"] += 1
     common = _common(entity, "LWPOLYLINE", context)
     if fill_mark and context.options.entity_provenance:
         common.setdefault("metadata", {"ncz": {}})["ncz"]["fill_mark"] = True
@@ -752,6 +796,189 @@ def _convert_path(
                 "segments": len(run) - 1,
             }
         out.append(item)
+    if _name(entity.label):
+        if kind == "POLYGON" and closed and len(runs[0]) >= 3 and not context.building:
+            context.named_areas.append((entity, runs[0]))
+        else:
+            # An open path, a rectangle, a map sheet, or a name inside a
+            # definition: where Netcad writes it is not known.
+            context.counts["path_labels"] += 1
+
+
+# ---------------------------------------------------------------------------
+# Names of points and areas
+
+
+def _name(label: Any) -> str:
+    return _CONTROL.sub(" ", str(label or "")).strip()
+
+
+def _area_name(name: str) -> str:
+    """The part of the name of an area that Netcad writes in it.
+
+    Of a name in the form block/parcel that is the parcel: the block is the
+    name of the area around its parcels.
+    """
+    block, slash, parcel = name.partition("/")
+    block, parcel = block.strip(), parcel.strip()
+    if slash and block and parcel and "/" not in parcel:
+        return parcel
+    return name
+
+
+def _area_name_point(ring: list[list[float]]) -> list[float]:
+    """Where Netcad centres the name of an area.
+
+    The horizontal line through the middle of the height of the area cuts it in
+    one or more stretches; the name sits on the middle of the longest one.
+    """
+    xs = [vertex[0] for vertex in ring]
+    ys = [vertex[1] for vertex in ring]
+    y = (min(ys) + max(ys)) / 2.0
+    crossings: list[float] = []
+    for index, (x0, y0) in enumerate(ring):
+        x1, y1 = ring[(index + 1) % len(ring)]
+        if (y0 > y) != (y1 > y):
+            crossings.append(x0 + (x1 - x0) * (y - y0) / (y1 - y0))
+    crossings.sort()
+    stretches = list(zip(crossings[0::2], crossings[1::2], strict=False))
+    if not stretches:
+        # An area without a height.
+        return [(min(xs) + max(xs)) / 2.0, y]
+    left, right = max(stretches, key=lambda stretch: stretch[1] - stretch[0])
+    return [(left + right) / 2.0, y]
+
+
+def _inside(x: float, y: float, ring: list[list[float]]) -> bool:
+    inside = False
+    for index, (x0, y0) in enumerate(ring):
+        x1, y1 = ring[(index + 1) % len(ring)]
+        if (y0 > y) != (y1 > y) and x < x0 + (x1 - x0) * (y - y0) / (y1 - y0):
+            inside = not inside
+    return inside
+
+
+def _name_height(document: Any, geographic: bool) -> float:
+    """Height of the names in drawing units; 0 where it cannot be given."""
+    extent = 0.0
+    bounds = document.bounds
+    if bounds is not None:
+        min_x, min_y, max_x, max_y = (float(value) for value in bounds)
+        extent = max(max_x - min_x, max_y - min_y)
+        if not math.isfinite(extent) or extent < 0.0:
+            extent = 0.0
+    if geographic:
+        height = extent * _NAME_GEOGRAPHIC_RATIO
+    elif extent > 0.0:
+        height = min(_NAME_HEIGHT, extent * _NAME_EXTENT_RATIO)
+    else:
+        height = _NAME_HEIGHT
+    # Six digits: the height is a size to draw at, not a measurement.
+    return float(f"{height:.6g}")
+
+
+def _name_text(
+    context: _ConversionContext,
+    entity: Any,
+    name: str,
+    insert: list[float],
+    height: float,
+    valign: str,
+    role: str,
+) -> dict[str, Any]:
+    """The ``TEXT`` of a name, on the layer and in the colour of what it names."""
+    layer_id = int(entity.layer_id)
+    item: dict[str, Any] = {
+        "id": context.allocate_id(),
+        "kind": "TEXT",
+        "layer": _layer_name(context, layer_id),
+    }
+    color_index = int(entity.style.color_index)
+    if color_index and color_index in context.palette:
+        item["color"] = _color(context.palette[color_index])
+    item.update(
+        insert=insert,
+        height=height,
+        rotation=0.0,
+        text=name,
+        halign="center",
+        valign=valign,
+    )
+    if context.options.entity_provenance:
+        item["source"] = {
+            "format": "ncz",
+            "id": str(int(entity.offset)),
+            "kind": str(entity.type),
+        }
+        item["metadata"] = {"ncz": {"name_of": role}}
+    context.converted_counts["TEXT"] += 1
+    context.layer_usage[layer_id] += 1
+    return item
+
+
+def _texts_between(
+    positions: list[tuple[float, float]], low: float, high: float
+) -> Iterator[tuple[float, float]]:
+    """The positions whose x lies in ``low``..``high``; ``positions`` is sorted."""
+    for index in range(bisect.bisect_left(positions, (low, -math.inf)), len(positions)):
+        x, y = positions[index]
+        if x > high:
+            return
+        yield x, y
+
+
+def _draw_names(
+    context: _ConversionContext, out: list[dict[str, Any]], height: float
+) -> None:
+    """Write the names of the points and areas of the model space as texts."""
+    counts = context.counts
+    texts = context.text_positions
+    # Many names can be the same string (parcel 1 of every block), so the
+    # texts of a string are searched by x, not one by one.
+    for positions in texts.values():
+        positions.sort()
+    for entity, position in context.named_points:
+        name = _name(entity.label)
+        if not height > 0.0:
+            counts["point_labels"] += 1
+            continue
+        reach = _POINT_NAME_NEAR * height
+        if any(
+            math.hypot(x - position[0], y - position[1]) <= reach
+            for x, y in _texts_between(
+                texts.get(name, []), position[0] - reach, position[0] + reach
+            )
+        ):
+            counts["names_already_text"] += 1
+            continue
+        insert = [position[0], position[1] + _POINT_NAME_GAP * height]
+        out.append(
+            _name_text(context, entity, name, insert, height, "baseline", "point")
+        )
+        counts["point_names"] += 1
+    for entity, ring in context.named_areas:
+        name = _name(entity.label)
+        written = _area_name(name)
+        if not height > 0.0:
+            counts["path_labels"] += 1
+            continue
+        xs = [vertex[0] for vertex in ring]
+        ys = [vertex[1] for vertex in ring]
+        low, high = min(ys), max(ys)
+        if any(
+            low <= y <= high and _inside(x, y, ring)
+            for candidate in {name, written}
+            for x, y in _texts_between(texts.get(candidate, []), min(xs), max(xs))
+        ):
+            counts["names_already_text"] += 1
+            continue
+        insert = _area_name_point(ring)
+        out.append(
+            _name_text(context, entity, written, insert, height, "middle", "area")
+        )
+        counts["area_names"] += 1
+        if written != name:
+            counts["area_names_parcel"] += 1
 
 
 # ---------------------------------------------------------------------------
@@ -818,6 +1045,7 @@ def _append_summary_diagnostics(
     version: str | None,
     hidden_layers: list[str],
     geographic: bool,
+    name_height: float,
 ) -> None:
     diagnostics = context.diagnostics
     counts = context.counts
@@ -958,6 +1186,25 @@ def _append_summary_diagnostics(
             "definition is missing, is not the only one of its name, places "
             "itself, or has a scale of zero.",
             {"count": counts["unresolved_inserts"]},
+        )
+    names = counts["point_names"] + counts["area_names"]
+    if names or counts["names_already_text"]:
+        add(
+            "NCZ_NAMES_DRAWN",
+            "info",
+            "converted",
+            f"{counts['point_names']} names of points and "
+            f"{counts['area_names']} names of areas are written as texts "
+            f"{name_height:g} drawing units high, where Netcad writes them; "
+            f"{counts['names_already_text']} more are texts of the drawing "
+            "already.",
+            {
+                "points": counts["point_names"],
+                "areas": counts["area_names"],
+                "parcel_part": counts["area_names_parcel"],
+                "already_text": counts["names_already_text"],
+                "height": name_height,
+            },
         )
     labels = counts["point_labels"] + counts["path_labels"]
     if labels:

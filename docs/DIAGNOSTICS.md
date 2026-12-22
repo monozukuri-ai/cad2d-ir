@@ -295,9 +295,10 @@ layers in `details`:
 | `NCZ_GEOGRAPHIC_COORDINATES` | warning | assumed | The coordinates are longitudes and latitudes in degrees; they are kept as they are and `header.units` is `unitless`. |
 | `NCZ_HIDDEN_LAYERS` | info | normalized | Layers that were not displayed when the drawing was saved are hidden layers. `details.layers` lists them. |
 | `NCZ_INSERT_UNRESOLVED` | warning | skipped | An insert is left out: its definition is missing, is not the only one of its name, places itself, or has a scale of zero. |
-| `NCZ_LABELS_NOT_DRAWN` | info | skipped | Names of points and labels of paths (parcel numbers, sheet names) are not drawn. With entity provenance they are in `metadata.ncz.label`. |
+| `NCZ_LABELS_NOT_DRAWN` | info | skipped | Labels of open paths, rectangles and map sheets, and names of points and areas inside definitions, are not drawn. With entity provenance they are in `metadata.ncz.label`. |
 | `NCZ_LAYER_STATE_UNKNOWN` | info | assumed | The drawing was saved by a Netcad before version 8, or names none. Whether a layer was displayed is not read for it, and every layer is shown. |
 | `NCZ_LINE_STYLE_APPROXIMATED` | info | approximated | Entities use line styles without a simple dash pattern; they are drawn as continuous lines. `details.styles` has the number of entities by style. |
+| `NCZ_NAMES_DRAWN` | info | converted | Names of points and of closed polygons (point numbers, parcel numbers) became `TEXT` entities where Netcad writes them: centred above the point, and centred in the polygon on the horizontal line through the middle of its height. Of a name in the form block/parcel the parcel is written. A name that is a text of the drawing already is not written again. The size Netcad used is not read from the file; the texts are 1.5 drawing units high, less in a small drawing. |
 | `NCZ_READER_NOTES` | info | normalized | `ezncz` noted irregularities of the file while reading it, such as a count in the header that differs from the records. `details.codes` has the number by kind. |
 | `NCZ_SMART_OBJECTS_SKIPPED` | warning | skipped | Smart objects (plan notes, legends, scale bars) are left out. `details.owners` has the number by kind. |
 | `NCZ_SYMBOL_PROXY` | warning | approximated | Symbols refer to symbol libraries outside the file; each is drawn as a circle with a cross at its position, size and rotation. |

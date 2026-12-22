@@ -536,6 +536,11 @@ definition has `metadata.ncz.definition`, its number in the file. Line-type
 lengths are the numbers of the file. `source.version` is the producer string
 and `source.metadata.ncz` records the `ezncz` version.
 
+The name of a point or of a closed polygon is a `TEXT` of its own, after the
+other entities. With entity provenance it has the `source.id` of what it
+names and `metadata.ncz.name_of`, `point` or `area`; the whole name stays in
+`metadata.ncz.label` of the point or the polygon.
+
 ## Current conversion limitations
 
 - `constraints` are IR-only metadata today and are omitted on DXF export.
