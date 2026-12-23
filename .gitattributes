@@ -11,3 +11,5 @@
 *.[tT][fF][tT] binary
 *.[jJ][wW][kK] binary
 *.[nN][cC][zZ] binary
+*.[kK][oO][sS] binary
+tests/data/kosdic/*.stp -text

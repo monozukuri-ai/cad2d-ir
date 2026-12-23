@@ -1,0 +1,147 @@
+ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('Synthetic drawing for importer tests'),'2;1');
+FILE_NAME('plan.stp','2026-12-23T00:00:00',('cad2d-ir'),('KOSDIC : 1.2'),'','cad2d-ir test fixture','');
+FILE_SCHEMA(('KOSDIC'));
+ENDSEC;
+DATA;
+/* One sheet with one view at scale 1. The window of the view and the sheet
+   share one box of 100 x 60 mm whose lower left corner is at (-10,-5) of the
+   model, so the origin of the model lies at (10,5) on the sheet. */
+#1=CARTESIAN_POINT('',(0.,0.));
+#2=DIRECTION('',(1.,0.));
+#3=AXIS2_PLACEMENT_2D('',#1,#2);
+#4=PLANAR_BOX('',100.,60.,#18);
+#5=COMPOSITE_CURVE('',(),.U.);
+#6=CAMERA_MODEL_D2_SHAPE_CLIPPING('',#4,.T.,#5);
+#7=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));
+#8=(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.));
+#9=(GEOMETRIC_REPRESENTATION_CONTEXT(2)GLOBAL_UNIT_ASSIGNED_CONTEXT((#7,#8))REPRESENTATION_CONTEXT('','2D'));
+#10=PRESENTATION_VIEW('Plan',(#11),#9);
+#11=CAMERA_IMAGE_2D_WITH_SCALE('',#12,#4);
+#12=CAMERA_USAGE(#6,#20);
+#13=CAMERA_USAGE(#3,#10);
+#14=MAPPED_ITEM('',#13,#3);
+#15=DRAWING_SHEET_REVISION('Main',(#14),#9,'');
+#16=PRESENTATION_SIZE(#15,#4);
+#17=CARTESIAN_POINT('',(-10.,-5.));
+#18=AXIS2_PLACEMENT_2D('',#17,#2);
+#20=DRAUGHTING_MODEL('Plan',(#35,#45,#46,#55,#65,#104,#112,#122,#132,#142,#152,#162),#9);
+
+/* Layer Wall: the outline of a room, 80 x 50 mm. */
+#30=CARTESIAN_POINT('',(80.,0.));
+#31=CARTESIAN_POINT('',(80.,50.));
+#32=CARTESIAN_POINT('',(0.,50.));
+#33=POLYLINE('',(#1,#30,#31,#32,#1));
+#35=STYLED_ITEM('Wall',(#75),#33);
+
+/* Layer Column: a symbol with a circle of radius 3, placed at (20,25) as it
+   is and at (60,25) at twice its size. */
+#36=DRAUGHTING_MODEL('Column',(#38),#9);
+#37=CIRCLE('',#3,3.);
+#38=STYLED_ITEM('Column',(#75),#37);
+#39=REPRESENTATION_MAP(#3,#36);
+#40=CARTESIAN_POINT('',(20.,25.));
+#41=CARTESIAN_POINT('',(60.,25.));
+#42=AXIS2_PLACEMENT_2D('',#40,#2);
+#43=AXIS2_PLACEMENT_2D('',#41,#2);
+#45=STYLED_ITEM('Column',(#75),#48);
+#46=STYLED_ITEM('Column',(#75),#49);
+#48=MAPPED_ITEM('',#39,#80);
+#49=MAPPED_ITEM('',#39,#81);
+#80=SYMBOL_TARGET('',#42,1.,1.);
+#81=SYMBOL_TARGET('',#43,2.,2.);
+
+/* Layer Label: a title centred at (40,42), 5 mm high, and a filled bar
+   below it. */
+#50=CARTESIAN_POINT('',(40.,42.));
+#51=AXIS2_PLACEMENT_2D('',#50,#2);
+#52=PLANAR_EXTENT('',18.,5.);
+#53=EXTERNALLY_DEFINED_TEXT_FONT(IDENTIFIER('Dotum.ttf'),#59);
+#54=TEXT_LITERAL_WITH_EXTENT('','\X2\D3C9BA74B3C4\X0\',#51,'middleline centre',.RIGHT.,#53,#52);
+#55=(ANNOTATION_OCCURRENCE()REPRESENTATION_ITEM('Label')STYLED_ITEM((#58),#54));
+#56=TEXT_STYLE_FOR_DEFINED_FONT(#70);
+#57=(TEXT_STYLE('Standard',#56)TEXT_STYLE_WITH_BOX_CHARACTERISTICS((BOX_HEIGHT(5.),BOX_WIDTH(5.))));
+#58=PRESENTATION_STYLE_ASSIGNMENT((#57));
+#59=EXTERNAL_SOURCE(IDENTIFIER('local'));
+#60=CARTESIAN_POINT('',(28.,36.));
+#61=CARTESIAN_POINT('',(52.,36.));
+#62=CARTESIAN_POINT('',(52.,37.));
+#63=CARTESIAN_POINT('',(28.,37.));
+#64=POLYLINE('',(#60,#61,#62,#63,#60));
+#65=(ANNOTATION_FILL_AREA_OCCURRENCE($)REPRESENTATION_ITEM('Label')STYLED_ITEM((#69),#66));
+#66=ANNOTATION_FILL_AREA('',(#64));
+#67=FILL_AREA_STYLE_COLOUR('',#71);
+#68=FILL_AREA_STYLE('',(#67));
+#69=PRESENTATION_STYLE_ASSIGNMENT((#68));
+
+/* Colours, the continuous line and the pen of 0.25 mm. */
+#70=PRE_DEFINED_COLOUR('white');
+#71=PRE_DEFINED_COLOUR('cyan');
+#72=PRE_DEFINED_CURVE_FONT('continuous');
+#73=CURVE_STYLE('',#72,POSITIVE_LENGTH_MEASURE(0.25),#70);
+#75=PRESENTATION_STYLE_ASSIGNMENT((#73));
+#76=PRE_DEFINED_COLOUR('red');
+
+/* Layer Road: a stroke 2 mm wide from (10,10) over (40,10) to (40,20), and an
+   arrow that narrows from 3 mm to nothing between (50,10) and (60,10). Each
+   edge of a wide stroke names its width at its start and at its end. */
+#100=CARTESIAN_POINT('',(10.,10.));
+#101=CARTESIAN_POINT('',(40.,10.));
+#102=CARTESIAN_POINT('',(40.,20.));
+#103=POLYLINE('',(#100,#101,#102));
+#104=STYLED_ITEM('Road',(#107,#118),#103);
+#105=CURVE_STYLE('curve style 1',#72,POSITIVE_LENGTH_MEASURE(2.),#76);
+#106=CURVE_STYLE('curve style 2',#72,POSITIVE_LENGTH_MEASURE(2.),#76);
+#107=PRESENTATION_STYLE_ASSIGNMENT((#105,#106));
+#116=CURVE_STYLE('curve style 3',#72,POSITIVE_LENGTH_MEASURE(2.),#76);
+#117=CURVE_STYLE('curve style 4',#72,POSITIVE_LENGTH_MEASURE(2.),#76);
+#118=PRESENTATION_STYLE_ASSIGNMENT((#116,#117));
+#108=CARTESIAN_POINT('',(50.,10.));
+#109=CARTESIAN_POINT('',(60.,10.));
+#110=POLYLINE('',(#108,#109));
+#112=STYLED_ITEM('Road',(#115),#110);
+#113=CURVE_STYLE('curve style 1',#72,POSITIVE_LENGTH_MEASURE(3.),#76);
+#114=CURVE_STYLE('curve style 2',#72,POSITIVE_LENGTH_MEASURE(0.),#76);
+#115=PRESENTATION_STYLE_ASSIGNMENT((#113,#114));
+
+/* Layer Axis: a quarter of a circle of radius 8 about (70,40), in a dash-dot
+   line, and a line of no length. */
+#120=CARTESIAN_POINT('',(70.,40.));
+#121=AXIS2_PLACEMENT_2D('',#120,#2);
+#122=STYLED_ITEM('Axis',(#128),#124);
+#123=CIRCLE('',#121,8.);
+#124=TRIMMED_CURVE('',#123,(PARAMETER_VALUE(0.)),(PARAMETER_VALUE(1.5707963267948966)),.T.,.PARAMETER.);
+#125=CURVE_STYLE_FONT('CENTER',(#126,#127));
+#126=CURVE_STYLE_FONT_PATTERN(4.,1.);
+#127=CURVE_STYLE_FONT_PATTERN(0.5,1.);
+#128=PRESENTATION_STYLE_ASSIGNMENT((#129));
+#129=CURVE_STYLE('',#125,POSITIVE_LENGTH_MEASURE(0.25),#70);
+#130=CARTESIAN_POINT('',(5.,45.));
+#131=POLYLINE('',(#130,#130));
+#132=STYLED_ITEM('Axis',(#75),#131);
+
+/* Layer Wall again: a line that leaves the window of the view at x = 90, a
+   line that lies outside it, and a diagonal that the file marks as not
+   displayed. */
+#140=CARTESIAN_POINT('',(70.,25.));
+#141=CARTESIAN_POINT('',(120.,25.));
+#142=STYLED_ITEM('Wall',(#75),#143);
+#143=POLYLINE('',(#140,#141));
+#150=CARTESIAN_POINT('',(95.,40.));
+#151=CARTESIAN_POINT('',(110.,40.));
+#152=STYLED_ITEM('Wall',(#75),#153);
+#153=POLYLINE('',(#150,#151));
+#160=CARTESIAN_POINT('',(80.,50.));
+#161=POLYLINE('',(#1,#160));
+#162=STYLED_ITEM('Wall',(#75),#161);
+#163=INVISIBILITY((#162));
+
+/* Layers. */
+#170=PRESENTATION_LAYER_ASSIGNMENT('Wall',$,(#35,#142,#152,#162));
+#171=PRESENTATION_LAYER_ASSIGNMENT('Column',$,(#38,#45,#46));
+#172=PRESENTATION_LAYER_ASSIGNMENT('Label',$,(#55,#65));
+#173=PRESENTATION_LAYER_ASSIGNMENT('Road',$,(#104,#112));
+#174=PRESENTATION_LAYER_ASSIGNMENT('Axis',$,(#122,#132));
+ENDSEC;
+END-ISO-10303-21;

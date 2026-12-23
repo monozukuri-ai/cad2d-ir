@@ -26,6 +26,7 @@ def test_detect_source_format_is_case_insensitive() -> None:
     assert detect_source_format("drawing.SFC") == "sxf"
     assert detect_source_format("drawing.TFS") == "tfas"
     assert detect_source_format("drawing.NCZ") == "ncz"
+    assert detect_source_format("drawing.KOS") == "kosdic"
 
     with pytest.raises(UnsupportedSourceFormatError):
         detect_source_format("drawing.bin")
@@ -64,6 +65,7 @@ def test_registry_dispatches_optional_adapters(
         icad,
         idw,
         jww,
+        kosdic,
         mi,
         ncz,
         sxf,
@@ -120,6 +122,10 @@ def test_registry_dispatches_optional_adapters(
         calls.append(("ncz", path))
         return "ncz-result"
 
+    def fake_kosdic(path: Path, *, options: object) -> str:
+        calls.append(("kosdic", path))
+        return "kosdic-result"
+
     def fake_icad(path: Path, *, options: object) -> str:
         calls.append(("icd", path))
         return "icd-result"
@@ -142,6 +148,7 @@ def test_registry_dispatches_optional_adapters(
     monkeypatch.setattr(sxf, "convert_sxf_file_to_ir", fake_sxf)
     monkeypatch.setattr(tfas, "convert_tfas_file_to_ir", fake_tfas)
     monkeypatch.setattr(ncz, "convert_ncz_file_to_ir", fake_ncz)
+    monkeypatch.setattr(kosdic, "convert_kosdic_file_to_ir", fake_kosdic)
 
     dwg_path = tmp_path / "drawing.dwg"
     dgn_path = tmp_path / "drawing.dgn"
@@ -175,6 +182,13 @@ def test_registry_dispatches_optional_adapters(
         assert convert_file_to_ir(tfas_path) == "tfas-result"
     ncz_path = tmp_path / "plan.NCZ"
     assert convert_file_to_ir(ncz_path) == "ncz-result"
+    kos_path = tmp_path / "plan.KOS"
+    assert convert_file_to_ir(kos_path) == "kosdic-result"
+    # The plain form of KOSDIC shares its suffix with other STEP files.
+    stp_path = tmp_path / "plan.stp"
+    with pytest.raises(UnsupportedSourceFormatError):
+        convert_file_to_ir(stp_path)
+    assert convert_file_to_ir(stp_path, source_format="kosdic") == "kosdic-result"
     assert calls == [
         ("dwg", dwg_path),
         ("dgn", dgn_path),
@@ -190,6 +204,8 @@ def test_registry_dispatches_optional_adapters(
         *(("dracad", dracad_path) for dracad_path in dracad_paths),
         *(("tfas", tfas_path) for tfas_path in tfas_paths),
         ("ncz", ncz_path),
+        ("kosdic", kos_path),
+        ("kosdic", stp_path),
     ]
 
 

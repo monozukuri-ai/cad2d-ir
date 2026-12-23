@@ -92,6 +92,7 @@ def build_parser() -> argparse.ArgumentParser:
             "jww",
             "jws",
             "jwk",
+            "kosdic",
             "mi",
             "ncz",
             "pdf",

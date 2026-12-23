@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.24.0
+
+- KOSDIC: new importer for the drawing exchange files of the Korean
+  construction CALS, `convert_kosdic_file_to_ir` / `kosdic_document_to_ir`,
+  on `ezkosdic` (`pip install "cad2d-ir[kosdic]"`, also part of
+  `cad2d-ir[all]`). The registry and the CLI know the format as `kosdic`, and
+  `source.format` can be `"kosdic"`. A `.kos` cabinet is read by its suffix;
+  the plain `.stp` form shares its suffix with STEP files of other schemas
+  and is read with `source_format="kosdic"`. The first drawing sheet is
+  converted as it is plotted: its views are placed and cut at their
+  boundaries, symbols are resolved into their members, and items that the
+  file marks as not displayed are left out. A stroke with a width becomes a
+  solid `HATCH` of its outline, because an IR polyline has no width. A sheet
+  with one upright view at scale 1 is moved back to the coordinates of the
+  model; any other sheet keeps the coordinates of the sheet. A file without a
+  sheet is read in model coordinates with its symbols as blocks. What the
+  file states about its sheet and views is in `header.metadata.kosdic`. See
+  "KOSDIC adapter" in docs/IMPORTERS.md and the `KOSDIC_*` diagnostics. IR
+  version unchanged.
+
 ## 0.23.1
 
 - Netcad NCZ: the names of points and of closed polygons (point numbers,

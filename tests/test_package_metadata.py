@@ -28,6 +28,7 @@ ADAPTER_PACKAGES = {
     "icad": "icadkit",
     "idw": "inventor-kit",
     "jww": "ezjww",
+    "kosdic": "ezkosdic",
     "mi": "ezmi2d",
     "ncz": "ezncz",
     "pdf": "pypdfium2",

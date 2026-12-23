@@ -306,6 +306,58 @@ layers in `details`:
 | `NCZ_UNITS_ASSUMED` | info | assumed | The file names no unit; the coordinates are taken as metres, X being the easting and Y the northing. |
 | `NCZ_UNKNOWN_RECORDS_SKIPPED` | warning | skipped | Records of kinds that `ezncz` does not read are left out (non-strict mode). |
 
+## KOSDIC diagnostics
+
+The KOSDIC adapter (`ezkosdic`) reports per drawing. What `ezkosdic` notes
+while it reads the file and resolves the sheet is reported once per kind, with
+the number of occurrences in `details.count`:
+
+| Code | Severity | Action | Condition |
+| --- | --- | --- | --- |
+| `KOSDIC_ASSUMED_RADIANS` | info | assumed | Models name no angle unit that is supported; their angles are read as radians. |
+| `KOSDIC_CLIP_APPROXIMATION` | info | approximated | Curves or fills are cut at the boundary of a view by sampling. `details.reasons` has the number by kind. |
+| `KOSDIC_CYCLIC_REFERENCE` | warning | skipped | Placements, curves or texts refer to themselves and are left out. |
+| `KOSDIC_DASHED_STROKE` | info | approximated | Strokes with a width have a dash pattern that is invalid or too dense; they are not outlined and stay without their width. |
+| `KOSDIC_DEGENERATE_PAPER_SIZE` | info | assumed | Views share a camera box without a positive size; their geometry is kept without cutting it to the box. |
+| `KOSDIC_DEGENERATE_SKIPPED` | info | skipped | Items without an extent (a line of no length, an empty text, a fill without an area) are left out. `details.reasons` has the number by kind. |
+| `KOSDIC_EMPTY_DRAWING` | warning | skipped | The sheet, or the file without a sheet, holds nothing that can be drawn. |
+| `KOSDIC_EXPORT_APPROXIMATION` | info | approximated | Items are written in a form that IR entities can hold, such as a sampled boundary of a fill or a text without its mirroring. `details.reasons` has the number by kind. |
+| `KOSDIC_EXPORT_SKIPPED` | warning | skipped | Items that IR entities cannot hold are left out, such as a text of several lines, a fill with an open boundary or a hatch whose pattern is outside the file. `details.reasons` has the number by kind. |
+| `KOSDIC_FLATTENED_BLOCKS` | info | flattened | A file without a sheet has a placement with shear, which an `INSERT` cannot express; the symbols are resolved into their members. |
+| `KOSDIC_HIDDEN_ITEMS_SKIPPED` | info | skipped | Items that the file marks as not displayed are left out. |
+| `KOSDIC_INFERRED_CLOSING_EDGE` | info | normalized | Composite curves written by KOSCAD 1.1 repeat their first reference at the end; the closing edge is recovered from it. |
+| `KOSDIC_INVALID_CLIP` | warning | assumed | The clipping boundary of a view is missing, open or degenerate; the rectangular window of the view is used. |
+| `KOSDIC_INVALID_GEOMETRY` | warning | skipped | Items with invalid geometry are left out. `details.reasons` has the number by kind. |
+| `KOSDIC_INVALID_HATCH` | warning | approximated | Hatches have an incomplete pattern; only their boundaries are kept. |
+| `KOSDIC_INVALID_SHEET_SIZE` | info | assumed | The sheet has a negative extent; its paper origin is ignored. |
+| `KOSDIC_INVALID_STRING_ESCAPE` | warning | preserved | Strings hold a STEP escape that is not valid; they are kept as written. |
+| `KOSDIC_JOINED_SPLINE_FILL` | info | approximated | Fills have gaps between splines of less than a millionth of their size; the gaps are closed. |
+| `KOSDIC_MISSING_HEADER` | info | assumed | Header records that KOSDIC files carry are missing; the file is read without them. |
+| `KOSDIC_MISSING_SHEET` | warning | assumed | The file has no drawing sheet; the models that nothing places are read in model coordinates, with their symbols as blocks. |
+| `KOSDIC_MISSING_SHEET_FRAME` | info | assumed | The sheet has no size or no axis; its own coordinate system is used. |
+| `KOSDIC_MISSING_VERSION` | info | assumed | The file does not name its KOSDIC version; it is read by the rules of versions 1.1 and 1.2. |
+| `KOSDIC_MODEL_COORDINATES` | info | normalized | The sheet shows one view at scale 1 without rotation; the document is in the coordinates of the model. `details.offset` is where the origin of the model lies on the sheet. |
+| `KOSDIC_OPEN_FILL` | warning | skipped | Fills have boundaries that do not join; no closing edge is added, and `KOSDIC_EXPORT_SKIPPED` counts them among the items left out. |
+| `KOSDIC_OTHER_SHEETS_SKIPPED` | warning | skipped | The file holds more than one drawing sheet; one is read and the others are left out. `details.sheet_ids` lists the sheets and `details.sheet_id` the one that was read. |
+| `KOSDIC_PARTIAL_STROKE_CLIP` | info | approximated | Strokes with a width cross the boundary of a view in a way that their outline cannot follow; only the centre line is cut there. |
+| `KOSDIC_PARTIAL_TEXT_CLIP` | info | approximated | Texts cross the boundary of their view; the whole text is kept. |
+| `KOSDIC_READER_NOTES` | info | normalized | `ezkosdic` noted something about the file or the drawing that has no diagnostic of its own. `details.codes` has the number by kind. |
+| `KOSDIC_RENAMED_LAYER` | info | renamed | Layers have a name that an IR table cannot hold, or that is used twice; they are renamed. |
+| `KOSDIC_SAMPLED_CLIP` | info | approximated | The curved boundary of a view is sampled. |
+| `KOSDIC_SHEET_COORDINATES` | info | assumed | The document is in the coordinates of the sheet, measured from its lower left corner in the unit of the sheet, because the sheet has several views, a view that is not at scale 1 (severity `warning`: lengths are those on the sheet) or a view that is rotated. `details.reason` is `views`, `scale` or `placement`; `details.view_scales` has the scales. |
+| `KOSDIC_STROKE_WIDTH_DROPPED` | warning | approximated | Strokes with a width are drawn as lines without it: in a file without a sheet, or where the stroke has a dash pattern that cannot be outlined. With entity provenance the widths are in `source.metadata.segment_widths`. |
+| `KOSDIC_TRAILER_MISMATCH` | info | normalized | The management data stored after the cabinet differ from the header of the STEP file inside; the header is used. |
+| `KOSDIC_TRIMMED_HATCH` | info | normalized | Boundaries of hatches are trimmed to one closed loop where their curves meet. |
+| `KOSDIC_UNDECODABLE_STRING` | warning | preserved | Strings hold bytes that are neither UTF-8 nor CP949; the bytes are kept. |
+| `KOSDIC_UNKNOWN_LENGTH_UNIT` | warning | assumed | Models name no length unit that is supported; their coordinates are kept without scaling. |
+| `KOSDIC_UNKNOWN_PAPER_TRANSFORM` | warning | skipped | Views have no usable camera or placement and cannot be placed on the sheet. |
+| `KOSDIC_UNPRESENTED_CURVE` | info | skipped | Curves are listed in a shape set without an item that presents them; they are not drawn. |
+| `KOSDIC_UNRESOLVED_REFERENCE` | warning | skipped | References point to instances that the file does not define (non-strict mode); what depends on them may be missing. |
+| `KOSDIC_UNSUPPORTED_ITEM` | warning | skipped | Items of a kind that `ezkosdic` does not read are left out. `details.reasons` has the number by kind. |
+| `KOSDIC_UNVERIFIED_VERSION` | warning | assumed | The file names a KOSDIC version that the reader has not been checked against (`details.version`); it is read by the rules of versions 1.1 and 1.2. |
+| `KOSDIC_VIEW_CLIPPED` | info | normalized | Items that cross the boundary of a view are cut there (`details.clipped`) and items outside their view are left out (`details.outside`), as on the plotted sheet. |
+| `KOSDIC_WIDE_STROKES_OUTLINED` | info | approximated | Strokes with a width are written as solid fills of their outlines, one for each edge, because an IR polyline has no width. `details.count` is the number of strokes and `details.fills` the number of fills. |
+
 ## HP-GL diagnostics
 
 | Code | Severity | Action | Condition |

@@ -541,6 +541,46 @@ other entities. With entity provenance it has the `source.id` of what it
 names and `metadata.ncz.name_of`, `point` or `area`; the whole name stays in
 `metadata.ncz.label` of the point or the polygon.
 
+## KOSDIC drawings
+
+A KOSDIC drawing imports with `source.format` `"kosdic"` and
+`header.metadata.kosdic`:
+
+```json
+{
+  "space": "sheet",
+  "coordinates": "model",
+  "sheets": 1,
+  "views": 1,
+  "version": "1.2",
+  "sheet": {"id": 15, "name": "Main", "unit": "mm", "size": [100.0, 60.0], "origin": [-10.0, -5.0]},
+  "view_scales": [1.0],
+  "model_offset": [10.0, 5.0]
+}
+```
+
+`space` is `sheet` for a drawing sheet read as it is plotted and `model` for
+a file without a sheet. `coordinates` is `model` where the document is in the
+coordinates of the model, and `sheet` where it is in those of the sheet,
+measured from its lower left corner. `sheets` is the number of sheets in the
+file and `views` the number of views on the sheet that was read.
+`view_scales` has the length on the sheet for one length in the model, for
+each view with a uniform scale. `sheet` describes the sheet that was read:
+its instance id, its name, number and revision where the file has them, its
+unit, its `size` and `origin`, the position of its lower left corner in the
+coordinates of the document (`size` and `origin` are absent for a sheet
+without a valid size). `model_offset` is present where the sheet was moved
+back to the coordinates of the model: the position of the origin of the model
+on the sheet. `version` is the KOSDIC version the file names.
+
+`header.units` is the length unit of the sheet (of the model for a file
+without a sheet). A layer has `metadata.kosdic` with the instance `id` of its
+assignment and its `name` in the file. `source.version` is the KOSDIC version
+and `source.metadata.kosdic` records the `ezkosdic` version and the
+`container` (`kos` or `stp`); with entity provenance it also has the
+`sheets`, `views` and `callouts` as `ezkosdic` states them, in the
+coordinates of the sheet.
+
 ## Current conversion limitations
 
 - `constraints` are IR-only metadata today and are omitted on DXF export.

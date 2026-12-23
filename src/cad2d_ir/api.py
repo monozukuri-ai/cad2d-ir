@@ -790,6 +790,43 @@ def convert_ncz_file_to_ir(
     )
 
 
+def convert_kosdic_file_to_ir(
+    path: str | Path,
+    *,
+    ir_version: str = CURRENT_IR_VERSION,
+    validate: bool = True,
+    strict: bool = True,
+    entity_provenance: bool = True,
+    sheet_id: int | None = None,
+    source_name: str | None = None,
+) -> ImportResult:
+    """Convert a KOSDIC drawing (a ``.kos`` cabinet or a plain ``.stp``) to IR.
+
+    Requires the ``kosdic`` extra (``ezkosdic``). The first drawing sheet is
+    converted as it is plotted: its views placed and cut at their boundaries,
+    symbols resolved into their members, and strokes with a width as solid
+    fills of their outlines. A sheet with one upright view at scale 1 is in
+    the coordinates of the model; any other sheet is in sheet coordinates.
+    What the file states about its sheet and views is in
+    ``header.metadata.kosdic``. ``sheet_id`` selects another sheet by the
+    instance id of its ``DRAWING_SHEET_REVISION``. ``source_name`` is the name
+    the drawing has for its user when ``path`` is a copy under another name.
+    """
+    from cad2d_ir.importers.kosdic import convert_kosdic_file_to_ir as import_kosdic
+
+    return import_kosdic(
+        path,
+        options=ImportOptions(
+            ir_version=ir_version,
+            validate=validate,
+            strict=strict,
+            entity_provenance=entity_provenance,
+        ),
+        sheet_id=sheet_id,
+        source_name=source_name,
+    )
+
+
 def convert_tfas_file_to_ir(
     path: str | Path,
     *,

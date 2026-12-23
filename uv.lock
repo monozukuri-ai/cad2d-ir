@@ -17,7 +17,7 @@ wheels = [
 
 [[package]]
 name = "cad2d-ir"
-version = "0.23.1"
+version = "0.24.0"
 source = { editable = "." }
 dependencies = [
     { name = "cad2d-ir-native" },
@@ -32,6 +32,7 @@ all = [
     { name = "ezexb" },
     { name = "ezhpgl" },
     { name = "ezjww" },
+    { name = "ezkosdic" },
     { name = "ezmi2d" },
     { name = "ezncz" },
     { name = "ezsxf" },
@@ -67,6 +68,9 @@ idw = [
 ]
 jww = [
     { name = "ezjww" },
+]
+kosdic = [
+    { name = "ezkosdic" },
 ]
 mi = [
     { name = "ezmi2d" },
@@ -110,6 +114,8 @@ requires-dist = [
     { name = "ezhpgl", marker = "extra == 'hpgl'", specifier = ">=0.1.0a2,<0.2" },
     { name = "ezjww", marker = "extra == 'all'", specifier = ">=0.8.1,<0.9" },
     { name = "ezjww", marker = "extra == 'jww'", specifier = ">=0.8.1,<0.9" },
+    { name = "ezkosdic", marker = "extra == 'all'", specifier = ">=0.1.0a2,<0.2" },
+    { name = "ezkosdic", marker = "extra == 'kosdic'", specifier = ">=0.1.0a2,<0.2" },
     { name = "ezmi2d", marker = "extra == 'all'", specifier = ">=0.2,<0.3" },
     { name = "ezmi2d", marker = "extra == 'mi'", specifier = ">=0.2,<0.3" },
     { name = "ezncz", marker = "extra == 'all'", specifier = ">=0.1.0a2,<0.2" },
@@ -124,7 +130,7 @@ requires-dist = [
     { name = "pypdfium2", marker = "extra == 'all'", specifier = ">=4.30,<6" },
     { name = "pypdfium2", marker = "extra == 'pdf'", specifier = ">=4.30,<6" },
 ]
-provides-extras = ["dwg", "dgn", "dracad", "dwf", "edrawings", "exb", "hpgl", "icad", "idw", "jww", "mi", "ncz", "pdf", "sxf", "tfas", "all"]
+provides-extras = ["dwg", "dgn", "dracad", "dwf", "edrawings", "exb", "hpgl", "icad", "idw", "jww", "kosdic", "mi", "ncz", "pdf", "sxf", "tfas", "all"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -402,6 +408,20 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/c5/e4/e5dade77effdc6f5c50991bfc7652e535611a7f60c4c2ed1182217d87314/ezjww-0.8.1-cp39-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:f7fafc680a10a38de186213de3c7be3b237f3426a0f2a6daa93ffba765d776fe", size = 1065575, upload-time = "2026-12-16T08:37:20.913Z" },
     { url = "https://files.pythonhosted.org/packages/94/92/26827881bd7eb15657e7f763622a233a1da942c4bc4f74783437640095b9/ezjww-0.8.1-cp39-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:6a2be417fc18ffc5f643075da408944bd7e8e3c3d15c16af0b7fb25932d0ffe2", size = 1087036, upload-time = "2026-12-16T08:37:22.352Z" },
     { url = "https://files.pythonhosted.org/packages/0d/b0/f825dd38e5f784778a1c366480d78d5fe838d7aedf413618e49a7a635fe3/ezjww-0.8.1-cp39-abi3-win_amd64.whl", hash = "sha256:7edb386f718e5e6cb7492d89993d6ef73f176a8c0289d67edfe5ee2a8c5c08c5", size = 916676, upload-time = "2026-12-16T08:37:24.329Z" },
+]
+
+[[package]]
+name = "ezkosdic"
+version = "0.1.0a2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/09/65/660851a2b78575e7c49144c3fa92a39aa09864063bc9243448c09f614a61/ezkosdic-0.1.0a2.tar.gz", hash = "sha256:1bb9934e3abb69e12d051663449d697df6b0bf2c797a570301b04b1bcb5f9447", size = 313601, upload-time = "2026-12-23T14:16:23.477Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/2a/d8/c887cd18a2aa0aa01b062cb342cfe0eaf838d0d26ca966bf4f427a0eea75/ezkosdic-0.1.0a2-cp310-abi3-macosx_10_12_x86_64.whl", hash = "sha256:80a62014d0913d0b7e5d406f231459a15a6c5ab13c70d28503ebdf666b225cc9", size = 986078, upload-time = "2026-12-23T14:16:15.435Z" },
+    { url = "https://files.pythonhosted.org/packages/44/11/fff5516861b97ab8ee79256f66f018a0d6dee2bc24e51648812e916c7225/ezkosdic-0.1.0a2-cp310-abi3-macosx_11_0_arm64.whl", hash = "sha256:b004e64c6b2a288c036c1c1de7bfca7f45466793132deffdfa38064a2b872387", size = 939222, upload-time = "2026-12-23T14:16:17.116Z" },
+    { url = "https://files.pythonhosted.org/packages/f3/0c/9c6e76415bd752f4bd5a1624f2d7bf237cc5dc27ee233660cc2c59a11454/ezkosdic-0.1.0a2-cp310-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:3f689558b932621a92cffc72041876c7baa3dc992f54e7b01f0a87267d474282", size = 1033205, upload-time = "2026-12-23T14:16:18.412Z" },
+    { url = "https://files.pythonhosted.org/packages/90/89/23bdbc7e9bec198753764bf14759279fd917a04d4a11db002b61b01957d2/ezkosdic-0.1.0a2-cp310-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:b1c9806925b1f693052027e873c749407f4ef309aaae28cc3cb88b134f9906ec", size = 1075223, upload-time = "2026-12-23T14:16:19.549Z" },
+    { url = "https://files.pythonhosted.org/packages/78/62/469a05ea53e3b56ed9831f3d22ee3f1bfc9b158aac0e653b5b2967d20db4/ezkosdic-0.1.0a2-cp310-abi3-win_amd64.whl", hash = "sha256:65f99c9aca91b3610de6d45af165b51f0d90beb39cbb722ecadbb8d73723e093", size = 930962, upload-time = "2026-12-23T14:16:21.046Z" },
+    { url = "https://files.pythonhosted.org/packages/87/df/7d25609f8f47bea187b1c375c3736f28408c714e9ec41660c5335a5a015a/ezkosdic-0.1.0a2-cp310-abi3-win_arm64.whl", hash = "sha256:c66cfcd0b7a7146523979c4dfa167e6724af907bc4330c406027d32a1529c861", size = 899510, upload-time = "2026-12-23T14:16:22.3Z" },
 ]
 
 [[package]]

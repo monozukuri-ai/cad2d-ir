@@ -31,6 +31,9 @@ _SUFFIX_TO_FORMAT = {
     ".jww": "jww",
     ".jws": "jws",
     ".jwk": "jwk",
+    # KOSDIC drawing packed in a cabinet. The plain form shares its suffix
+    # (.stp) with other STEP files and is read with an explicit format.
+    ".kos": "kosdic",
     ".mi": "mi",
     ".bi": "mi",
     # DRA-CAD: the drawing, its password-capable and Unicode forms, and the flat file
@@ -221,5 +224,10 @@ def import_file(
         from cad2d_ir.importers.ncz import convert_ncz_file_to_ir
 
         return convert_ncz_file_to_ir(source_path, options=import_options)
+
+    if normalized_format == "kosdic":
+        from cad2d_ir.importers.kosdic import convert_kosdic_file_to_ir
+
+        return convert_kosdic_file_to_ir(source_path, options=import_options)
 
     raise UnsupportedSourceFormatError(f"Unsupported source format: {source_format!r}")

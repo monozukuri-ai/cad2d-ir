@@ -27,6 +27,7 @@ The registry in `cad2d_ir.importers.registry` currently dispatches:
 | DRA-CAD | `.mpz`, `.mps`, `.mpx`, `.mpuw` | implemented (2D, as drawn) | `ezdracad>=0.1.0a5,<0.2` |
 | Tfas | `.tfs`, `.tfx`, `.tft` | implemented (model layout, as drawn) | `eztfas>=0.1.0a2,<0.2` |
 | Netcad NCZ | `.ncz` | implemented (model space, 2D) | `ezncz>=0.1.0a2,<0.2` |
+| KOSDIC | `.kos`; `.stp` with `source_format="kosdic"` | implemented (one sheet, as plotted) | `ezkosdic>=0.1.0a2,<0.2` |
 
 ## JWW vertical slice
 
@@ -1068,3 +1069,71 @@ elevation of a point and the fill mark. The `TEXT` of a name has the
 Not converted: definitions that the model space does not place
 (`NCZ_DEFINITIONS_NOT_PLACED`), fonts, the shapes of symbols, database
 references and the embedded preview.
+
+## KOSDIC adapter
+
+`convert_kosdic_file_to_ir` / `kosdic_document_to_ir` read a KOSDIC drawing
+through `ezkosdic` (`cad2d-ir[kosdic]`). KOSDIC is the drawing exchange
+standard of the Korean construction CALS: a STEP Part 21 exchange with the
+schema `KOSDIC`, as plain text (`.stp`) or packed in a cabinet (`.kos`). The
+registry reads `.kos` by its suffix. The plain form shares its suffix with
+STEP files of other schemas, so it is read with `source_format="kosdic"`; a
+STEP file of another schema is rejected. With `strict` a reference to an
+instance that the file does not define is an error; without it the reference
+is counted (`KOSDIC_UNRESOLVED_REFERENCE`).
+
+A KOSDIC file holds a drawing sheet with views of a model placed on it. The
+adapter converts the first sheet as it is plotted; `sheet_id` selects another
+one, and the others are left out (`KOSDIC_OTHER_SHEETS_SKIPPED`):
+
+| KOSDIC source | IR mapping | Notes |
+| --- | --- | --- |
+| layer | layer of the same name | a name that an IR table cannot hold, or that is used twice, is changed (`KOSDIC_RENAMED_LAYER`) |
+| view | not an entity | its content is placed on the sheet and cut at its window or boundary. An item outside is left out and an item that crosses is cut (`KOSDIC_VIEW_CLIPPED`); a text that crosses is kept whole (`KOSDIC_PARTIAL_TEXT_CLIP`) |
+| symbol placement | the members of the symbol, placed | the document has no blocks |
+| polyline, composite curve | `LINE`, `LWPOLYLINE` | arcs of a composite curve are bulges |
+| circle, ellipse, trimmed curve | `CIRCLE`, `ARC`, `ELLIPSE` | |
+| spline | `SPLINE` | |
+| point | `POINT` | |
+| text | `TEXT` | one line; `style` names an entry of `tables.text_styles` with the font of the file. A text of several lines is left out (`KOSDIC_EXPORT_SKIPPED`), and mirroring and a writing direction other than left to right are not expressed (`KOSDIC_EXPORT_APPROXIMATION`) |
+| fill area | solid `HATCH` | curved boundaries are sampled (`KOSDIC_EXPORT_APPROXIMATION`) |
+| hatching | `HATCH` with `pattern_lines` | a hatch whose pattern is outside the file is left out (`KOSDIC_EXPORT_SKIPPED`) |
+| stroke with a width | solid `HATCH` of its outline, one for each edge | an IR polyline has no width (`KOSDIC_WIDE_STROKES_OUTLINED`). The widths at the start and the end of each edge are in `source.metadata.segment_widths` |
+| dimension, leader | their curves, terminators and texts as drawn | not a `DIMENSION` entity |
+| item marked as not displayed | not converted | `KOSDIC_HIDDEN_ITEMS_SKIPPED` |
+
+Coordinates: a sheet with one view at scale 1 that is neither rotated nor
+mirrored is the model moved, and the adapter moves it back, so the document
+is in the coordinates of the model and the origin of a symbol stays its
+insertion point (`KOSDIC_MODEL_COORDINATES`). Any other sheet (several views,
+a view at another scale, a rotated view) keeps the coordinates of the sheet,
+measured from its lower left corner in the unit of the sheet
+(`KOSDIC_SHEET_COORDINATES`): there the lengths of a scaled view are lengths
+on the sheet, not in the model. `header.metadata.kosdic` says which
+coordinates the document has and carries the sheet, its size and the scales
+of its views.
+
+A file without a sheet is read in model coordinates with its symbols as
+blocks and `INSERT` entities (`KOSDIC_MISSING_SHEET`). There a stroke with a
+width stays a polyline without it (`KOSDIC_STROKE_WIDTH_DROPPED`).
+
+Colours are ACI numbers for the named colours of the standard and `#RRGGBB`
+otherwise. `lineweight_mm` is the stored pen width. A curve font with a
+pattern becomes a line type of its name with the stored lengths.
+
+What `ezkosdic` notes while it reads the file and resolves the sheet is
+reported once per kind, with the number of occurrences in `details.count`
+(see "KOSDIC diagnostics" in docs/DIAGNOSTICS.md). The reader has limits on
+the size of a file and on the work to resolve a sheet; a file beyond one is
+an `ImporterError` that says so.
+
+With `entity_provenance`, `source.id` of an entity is the instance id of its
+geometry and `source.metadata` has the ids of its item, model, sheet and view
+and its placement path. `metadata.kosdic` of a text keeps its font, its style
+and its attribute, and `source.metadata.kosdic` of the document keeps the
+sheets, views and callouts (dimensions and leaders) as `ezkosdic` states
+them, in the coordinates of the sheet.
+
+Not converted: the other sheets of a file, the saved preview image, the
+management data of the header (project, drawing and revision fields) and
+raster images.
