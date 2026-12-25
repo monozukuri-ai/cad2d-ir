@@ -742,7 +742,7 @@ DIAGNOSTIC_CODES: dict[str, DiagnosticCode] = {
         "warning",
         "skipped",
         "EXB import",
-        "Records of a type `ezexb` cannot decode and that carry no cached display records (viewports, images and embedded objects, for example) were skipped; `details.type_id` is the record GUID. Also reported per entity for a decoded kind without an IR mapping (a 2D view).",
+        "Records of a type `ezexb` cannot decode and that carry no cached display records (images and embedded objects, for example) were skipped; `details.type_id` is the record GUID and `details.count` their number. The viewports of layouts are reported as `EXB_LAYOUT_VIEWPORT_SKIPPED`. Also reported per entity for a decoded kind without an IR mapping (a 2D view).",
     ),
     "EXB_CACHED_DISPLAY_EXPLODED": DiagnosticCode(
         "info",
@@ -854,9 +854,27 @@ DIAGNOSTIC_CODES: dict[str, DiagnosticCode] = {
     ),
     "EXB_ATTRIBUTE_DEFINITIONS_SKIPPED": DiagnosticCode(
         "info",
-        "skipped",
+        None,
         "EXB import",
-        "Attribute definitions (title block templates) were not converted; the values a block reference carries are kept as `attribute_texts` on the INSERT.",
+        "Attribute definitions inside block definitions (title block templates) were not converted: CAXA does not draw them. The values a block reference carries are kept as `attribute_texts` on the INSERT.",
+    ),
+    "EXB_ATTRIBUTE_DEFINITIONS_DRAWN": DiagnosticCode(
+        "info",
+        "converted",
+        "EXB import",
+        "Attribute definitions placed in a space became `TEXT` entities that show their tag, where CAXA draws them: the place, height, rotation, alignment and style are those of the stored text of the definition, and the tag, prompt and default value are in `metadata.exb.attribute_definition` with entity provenance.",
+    ),
+    "EXB_LAYOUT_VIEWPORT_SKIPPED": DiagnosticCode(
+        "info",
+        None,
+        "EXB import",
+        "Viewports of layout spaces (the windows of a layout onto the model) were not converted. They hold no geometry of their own: the model entities and the entities of each layout are unaffected. `details.count` is their number.",
+    ),
+    "EXB_POLYLINE_3D_PROJECTED": DiagnosticCode(
+        "warning",
+        "projected",
+        "EXB import",
+        "3D polylines whose stored vertices leave the XY plane were drawn through their XY coordinates, as CAXA shows them in the drawing; Z was left out (the stored vertices are in `metadata.exb.polyline_3d` with entity provenance). `details.count` is their number, `details.polylines` the number of all 3D polylines and `details.without_extent` the number without any extent in XY, which were skipped. Needs `ezexb` 0.3.5 or later.",
     ),
     "EXB_BLOCK_SOLID_ATTACHED": DiagnosticCode(
         "info",
@@ -1084,6 +1102,12 @@ DIAGNOSTIC_CODES: dict[str, DiagnosticCode] = {
         "flattened",
         "DWF import",
         "Per-vertex colors were preserved only as metadata.",
+    ),
+    "DWF_UNPAINTED_PATH_IGNORED": DiagnosticCode(
+        "info",
+        None,
+        "DWF import",
+        "Paths that paint nothing in the source were not converted.",
     ),
     "MI_PARSER_DIAGNOSTIC": DiagnosticCode(
         "warning", "forwarded", "MI import", "The ezmi2d parser reported a diagnostic."

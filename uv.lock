@@ -17,7 +17,7 @@ wheels = [
 
 [[package]]
 name = "cad2d-ir"
-version = "0.24.0"
+version = "0.24.1"
 source = { editable = "." }
 dependencies = [
     { name = "cad2d-ir-native" },
@@ -374,15 +374,15 @@ wheels = [
 
 [[package]]
 name = "ezexb"
-version = "0.3.4"
+version = "0.3.5"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/e1/6e/d9d515fac55d61c7eede9d80d6eda527f6231d46f963a4ec278bb8b45ffe/ezexb-0.3.4.tar.gz", hash = "sha256:0c67877c7d9e038cacc0301cef9e045118f5c69c8a4192bd6096bd90cef12209", size = 255237, upload-time = "2026-11-17T03:29:29.568Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/b2/92/32a5a6bfe91c36a9326dfe2071db489203540aac21de16af1b9daad6bd0c/ezexb-0.3.5.tar.gz", hash = "sha256:a4c8ef39671c89773de1ebf21af38b402f08fc7d7166b34d807a071ac4fdc574", size = 264046, upload-time = "2026-12-25T00:09:04.439Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d5/78/ce56b1f458b2f7b2805feb678ab5b79d952ee3719b6c54a759d9527d7ccc/ezexb-0.3.4-cp310-abi3-macosx_10_12_x86_64.whl", hash = "sha256:2bb5f51b4d9fac31f2dfca4e7434c67accd525c7b56d92998f188a665b8e2071", size = 833961, upload-time = "2026-11-17T03:29:22.777Z" },
-    { url = "https://files.pythonhosted.org/packages/8c/81/a5a651286e27cb5726f64b522ea0daa5eeeae0560ca329834d414d41fdc0/ezexb-0.3.4-cp310-abi3-macosx_11_0_arm64.whl", hash = "sha256:1df0d6a8a2ffde76d5d472ebe3a4ff71c0291f2c7a5fa966836592b5abff9245", size = 823702, upload-time = "2026-11-17T03:29:24.247Z" },
-    { url = "https://files.pythonhosted.org/packages/8e/c7/05e27ed1a773150d8ed0c0f1b2c367a8c6bd1bab39d4ad1d1f1a544e2001/ezexb-0.3.4-cp310-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:52e84a3e9368446abc0b7454b7dadee6e2a382bbf754b3bcfec3e8ffe2d1e9c4", size = 863630, upload-time = "2026-11-17T03:29:25.819Z" },
-    { url = "https://files.pythonhosted.org/packages/13/77/1dfcb7734471212285e1c8dcf41682e89a9f55a86cf2132b26147e808697/ezexb-0.3.4-cp310-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:bbe6089effc319f51505b235cc9773b0475e2a0b1e2a8abee4961a96033a0ab0", size = 871200, upload-time = "2026-11-17T03:29:27.095Z" },
-    { url = "https://files.pythonhosted.org/packages/69/39/bc4ce5fcd8524678bb2383d994c5d8cb9020ab56779d1d5754c94010cb20/ezexb-0.3.4-cp310-abi3-win_amd64.whl", hash = "sha256:4bc361cfd2d06e6f9c33f37e35d3aaed7e761756af5f721b6f0ab41e47b17605", size = 749480, upload-time = "2026-11-17T03:29:28.382Z" },
+    { url = "https://files.pythonhosted.org/packages/d4/ce/bfc16315a798d48a996ecab4a1b81236448c77dfbf4e8bece962fdbd715d/ezexb-0.3.5-cp310-abi3-macosx_10_12_x86_64.whl", hash = "sha256:24aca975bc2dbd4e9800ec2ab7f32fcf8ad75ac568d0166645a31bbd190116de", size = 839296, upload-time = "2026-12-25T00:08:57.701Z" },
+    { url = "https://files.pythonhosted.org/packages/5e/0a/39c6bff73d8719c44809a6aff061e77c9cc6b75949281d8058b466ac52ad/ezexb-0.3.5-cp310-abi3-macosx_11_0_arm64.whl", hash = "sha256:b6af2a3ce3cea66f30bb075efedc13b9614c1dbc8e12833bf5381372f9d83d9f", size = 827422, upload-time = "2026-12-25T00:08:58.978Z" },
+    { url = "https://files.pythonhosted.org/packages/87/ed/331c837731f7ad33af720bd20d3fcf5228901f03ba5af826f5dc742f5bc3/ezexb-0.3.5-cp310-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:9b81b4fe7d21f4664c5f9afbfa56a07e29dbbb62e7f773620b835fd072310487", size = 870327, upload-time = "2026-12-25T00:09:00.527Z" },
+    { url = "https://files.pythonhosted.org/packages/af/6b/2866780e0fe144ff228a302336050b5e38e9f1786791262923e2f3e32bf4/ezexb-0.3.5-cp310-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:ccf49a3da02fd06cf1bd3ee634aac708f7ee97b222b0d356cebf45fe9239d240", size = 875726, upload-time = "2026-12-25T00:09:02.04Z" },
+    { url = "https://files.pythonhosted.org/packages/f6/dc/6562722e2de76e6150081e95ee9712714a7a3e106984c519426a93997ccc/ezexb-0.3.5-cp310-abi3-win_amd64.whl", hash = "sha256:40d2e3d6b61beb894ef34e7eb481184b39b0a01b7313122e92d547576f00290a", size = 756191, upload-time = "2026-12-25T00:09:03.19Z" },
 ]
 
 [[package]]

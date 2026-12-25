@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 from types import SimpleNamespace
 from typing import Any
 
@@ -459,6 +460,271 @@ def test_dwf_triangle_strips_and_vertex_colors_are_preserved() -> None:
         "DWF_COLOR_GRADIENT_FLATTENED"
     ]
     validate_ir(result.document, strict_jsonschema=True)
+
+
+def _figure(
+    points: tuple[tuple[float, float], ...], *, closed: bool, filled: bool = True
+) -> SimpleNamespace:
+    """One figure of straight segments; ``filled`` is the XPS default (true)."""
+    return SimpleNamespace(
+        start=_point(*points[0]),
+        segments=tuple(
+            SimpleNamespace(kind="line", end=_point(x, y)) for x, y in points[1:]
+        ),
+        closed=closed,
+        filled=filled,
+    )
+
+
+def _paint(*, stroke: bool, fill: bool, image: Any = None) -> SimpleNamespace:
+    """The style of an XPS Path with a Stroke brush, a Fill brush, or both."""
+    style = _style(fill=fill or image is not None)
+    style.stroke_color = (12, 34, 56, 255) if stroke else None
+    style.stroke_brush = None
+    style.fill_color = (120, 80, 40, 200) if fill else None
+    style.fill_image = image
+    return style
+
+
+def _path_result(*figures: SimpleNamespace, style: SimpleNamespace) -> Any:
+    path = _entity("PATH", 1, path=figures, style=style)
+    return dwf_drawing_to_ir(SimpleNamespace(sheets=(_sheet((path,)),), diagnostics=()))
+
+
+_SQUARE = ((0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0))
+
+
+def test_dwfx_closed_figure_of_a_path_without_fill_is_an_outline() -> None:
+    # IsFilled defaults to true on every figure; without a Fill brush nothing is painted
+    result = _path_result(
+        _figure(_SQUARE, closed=True), style=_paint(stroke=True, fill=False)
+    )
+
+    (outline,) = result.document["entities"]
+    assert outline["kind"] == "LWPOLYLINE"
+    assert outline["closed"] is True
+    assert outline["vertices"] == [list(point) for point in _SQUARE]
+    assert outline["color"] == "#0C2238"
+    assert result.diagnostics == []
+    validate_ir(result.document, strict_jsonschema=True)
+
+
+def test_dwfx_closed_figure_of_two_points_is_the_line_between_them() -> None:
+    result = _path_result(
+        _figure(((1.0, 2.0), (9.0, 2.0)), closed=True),
+        style=_paint(stroke=True, fill=False),
+    )
+
+    (line,) = result.document["entities"]
+    assert (line["kind"], line["closed"]) == ("LWPOLYLINE", False)
+    assert line["vertices"] == [[1.0, 2.0], [9.0, 2.0]]
+    assert result.statistics["skipped_entities"] == 0
+    assert result.diagnostics == []
+
+
+def test_dwfx_open_figure_of_a_path_without_stroke_is_an_area() -> None:
+    # A fill closes every figure; IsClosed only says how an outline is drawn
+    result = _path_result(
+        _figure(_SQUARE, closed=False), style=_paint(stroke=False, fill=True)
+    )
+
+    (area,) = result.document["entities"]
+    assert (area["kind"], area["solid"]) == ("HATCH", True)
+    assert [loop["vertices"] for loop in area["loops"]] == [
+        [list(point) for point in _SQUARE]
+    ]
+    assert area["color"] == "#785028C8"
+    validate_ir(result.document, strict_jsonschema=True)
+
+
+def test_dwfx_path_with_fill_and_stroke_keeps_its_area_and_open_outlines() -> None:
+    result = _path_result(
+        _figure(_SQUARE, closed=True),
+        _figure(((20.0, 0.0), (30.0, 0.0), (30.0, 5.0)), closed=False),
+        style=_paint(stroke=True, fill=True),
+    )
+
+    assert [entity["kind"] for entity in result.document["entities"]] == [
+        "HATCH",
+        "LWPOLYLINE",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("figures", "stroke", "fill"),
+    [
+        # a fill without area: XPS draws nothing where no area is included
+        ((_figure(((1.0, 2.0), (9.0, 2.0)), closed=True),), False, True),
+        ((_figure(((4.0, 4.0),), closed=True),), False, True),
+        # neither brush
+        ((_figure(_SQUARE, closed=True),), False, False),
+    ],
+)
+def test_dwfx_path_that_paints_nothing_is_ignored_not_skipped(
+    figures: tuple[SimpleNamespace, ...], stroke: bool, fill: bool
+) -> None:
+    result = _path_result(*figures, style=_paint(stroke=stroke, fill=fill))
+
+    assert result.document["entities"] == []
+    assert result.statistics["skipped_entities"] == 0
+    assert result.statistics["unpainted_paths"] == 1
+    (diagnostic,) = result.diagnostics
+    assert (diagnostic.code, diagnostic.severity, diagnostic.action) == (
+        "DWF_UNPAINTED_PATH_IGNORED",
+        "info",
+        None,
+    )
+    assert diagnostic.details == {"count": 1}
+
+
+@pytest.mark.parametrize("stroke", [False, True])
+def test_dwfx_fill_that_is_not_one_colour_is_not_painted_in_the_layer_colour(
+    stroke: bool,
+) -> None:
+    # a gradient or a pattern brush: ``fill`` is set and there is no fill colour
+    style = _paint(stroke=stroke, fill=False)
+    style.fill = True
+    style.fill_brush = SimpleNamespace(kind="linear", gradient_stops=())
+    result = _path_result(_figure(_SQUARE, closed=True), style=style)
+
+    kinds = [entity["kind"] for entity in result.document["entities"]]
+    if stroke:
+        assert kinds == ["LWPOLYLINE"]  # its outline is still drawn
+        assert result.statistics["skipped_entities"] == 0
+    else:
+        assert kinds == []
+        assert result.statistics["skipped_entity_counts"] == {"PATH": 1}
+        assert [diagnostic.code for diagnostic in result.diagnostics] == [
+            "DWF_UNSUPPORTED_ENTITY"
+        ]
+
+
+def test_path_of_a_style_that_does_not_say_how_it_paints_converts_as_before() -> None:
+    style = SimpleNamespace(layer="walls", color=(1, 2, 3, 255), visible=True)
+    result = _path_result(
+        _figure(_SQUARE, closed=True),
+        _figure(((20.0, 0.0), (30.0, 0.0)), closed=False, filled=False),
+        style=style,
+    )
+
+    assert [entity["kind"] for entity in result.document["entities"]] == [
+        "HATCH",
+        "LWPOLYLINE",
+    ]
+
+
+_PNG = (
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+    b"\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc\xf8\xff\xff?"
+    b"\x00\x05\xfe\x02\xfe\xdc\xccY\xe7\x00\x00\x00\x00IEND\xaeB`\x82"
+)
+
+
+def _image_brush(
+    transform: tuple[float, ...], *, size: tuple[float, float] = (40.0, 20.0)
+) -> SimpleNamespace:
+    return SimpleNamespace(
+        data=_PNG,
+        content_type="image/png",
+        pixel_width=int(size[0]),
+        pixel_height=int(size[1]),
+        physical_size_dip=size,
+        tile_mode="Tile",
+        transform=transform,
+        opacity=1.0,
+    )
+
+
+_PICTURE_BOX = ((10.0, 30.0), (30.0, 30.0), (30.0, 40.0), (10.0, 40.0))
+
+
+def test_dwfx_rectangle_painted_with_one_tile_of_a_picture_is_an_image() -> None:
+    # a 40 x 20 picture at half size: one tile is the 20 x 10 rectangle
+    brush = _image_brush((0.5, 0.0, 0.0, -0.5, 10.0, 30.0))
+    result = _path_result(
+        _figure(_PICTURE_BOX, closed=True),
+        style=_paint(stroke=False, fill=False, image=brush),
+    )
+
+    (image,) = result.document["entities"]
+    assert image["kind"] == "IMAGE"
+    assert (image["insert"], image["width"], image["height"]) == (
+        [10.0, 30.0],
+        20.0,
+        10.0,
+    )
+    assert image["mime_type"] == "image/png"
+    assert base64.b64decode(image["data"]) == _PNG
+    assert image["metadata"]["dwf"]["image"]["fill_brush"] is True
+    assert [diagnostic.code for diagnostic in result.diagnostics] == [
+        "DWF_IMAGE_EMBEDDED"
+    ]
+    validate_ir(result.document, strict_jsonschema=True)
+
+
+@pytest.mark.parametrize(
+    ("outline", "transform"),
+    [
+        # the picture repeats inside the path (a tile of a quarter of its size)
+        (_PICTURE_BOX, (0.25, 0.0, 0.0, -0.25, 10.0, 30.0)),
+        # rotated, mirrored and upside-down pictures
+        (_PICTURE_BOX, (0.0, 0.5, -0.5, 0.0, 10.0, 30.0)),
+        (_PICTURE_BOX, (-0.5, 0.0, 0.0, -0.5, 30.0, 30.0)),
+        (_PICTURE_BOX, (0.5, 0.0, 0.0, 0.5, 10.0, 30.0)),
+        # a path that is not an upright rectangle
+        (((10.0, 30.0), (30.0, 30.0), (20.0, 40.0)), (0.5, 0.0, 0.0, -0.5, 10.0, 30.0)),
+    ],
+)
+def test_dwfx_other_picture_fills_are_skipped_instead_of_painted_in_one_colour(
+    outline: tuple[tuple[float, float], ...], transform: tuple[float, ...]
+) -> None:
+    result = _path_result(
+        _figure(outline, closed=True),
+        style=_paint(stroke=False, fill=False, image=_image_brush(transform)),
+    )
+
+    assert result.document["entities"] == []
+    assert result.statistics["skipped_entity_counts"] == {"PATH": 1}
+    assert [diagnostic.code for diagnostic in result.diagnostics] == [
+        "DWF_UNSUPPORTED_ENTITY"
+    ]
+
+
+def test_dwfx_picture_fills_over_the_size_limits_are_skipped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import cad2d_ir.importers.dwf as importer
+
+    def box(x: float) -> tuple[tuple[float, float], ...]:
+        return ((x, 30.0), (x + 20.0, 30.0), (x + 20.0, 40.0), (x, 40.0))
+
+    def picture(x: float) -> SimpleNamespace:
+        brush = _image_brush((0.5, 0.0, 0.0, -0.5, x, 30.0))
+        return _entity(
+            "PATH",
+            int(x),
+            path=(_figure(box(x), closed=True),),
+            style=_paint(stroke=False, fill=False, image=brush),
+        )
+
+    drawing = SimpleNamespace(
+        sheets=(_sheet((picture(10.0), picture(40.0), picture(70.0))),), diagnostics=()
+    )
+
+    # room for the bytes of two pictures
+    monkeypatch.setattr(importer, "_MAX_FILL_IMAGE_BYTES", 2 * len(_PNG))
+    result = dwf_drawing_to_ir(drawing)
+    assert [entity["kind"] for entity in result.document["entities"]] == [
+        "IMAGE",
+        "IMAGE",
+    ]
+    assert result.statistics["skipped_entity_counts"] == {"PATH": 1}
+
+    # a picture of more pixels than the limit (40 x 20 here)
+    monkeypatch.setattr(importer, "_MAX_FILL_IMAGE_PIXELS", 799)
+    result = dwf_drawing_to_ir(drawing)
+    assert result.document["entities"] == []
+    assert result.statistics["skipped_entity_counts"] == {"PATH": 3}
 
 
 def test_dwf_polymarkers_become_point_entities() -> None:

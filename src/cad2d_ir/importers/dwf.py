@@ -23,6 +23,11 @@ from cad2d_ir.importers.base import (
 from cad2d_ir.schema import validate_ir
 
 _EPSILON = 1.0e-12
+# A picture a DWFx path is painted with is embedded once for every path that
+# uses it. One picture of more pixels than this, and the pictures after this
+# many bytes in one drawing, are skipped as unsupported fills.
+_MAX_FILL_IMAGE_PIXELS = 16_000_000
+_MAX_FILL_IMAGE_BYTES = 32 * 1024 * 1024
 _IR_UNIT_MAP = {
     "mm": "mm",
     "cm": "cm",
@@ -76,6 +81,10 @@ class _ConversionContext:
     )
     next_entity_number: int = 1
     embedded_images: int = 0
+    fill_image_bytes: int = 0
+    # Paths that paint nothing in the source: no fill and no stroke, or a fill
+    # whose figures all have fewer than three points.
+    unpainted_paths: int = 0
     # Millimetres per unit of the sheet being converted (``None`` when unknown);
     # it sets how finely curves are sampled.
     scale_to_mm: float | None = None
@@ -353,6 +362,20 @@ def dwf_drawing_to_ir(
     _forward_drawing_diagnostics(drawing, context)
     _append_appearance_effects_diagnostic(context)
     _append_unsupported_diagnostics(context)
+    if context.unpainted_paths:
+        context.diagnostics.append(
+            ImportDiagnostic(
+                code="DWF_UNPAINTED_PATH_IGNORED",
+                severity="info",
+                message=(
+                    f"{context.unpainted_paths} DWF path(s) that paint nothing in the "
+                    "source (no fill and no stroke, or a fill without area) were "
+                    "not converted."
+                ),
+                source_kind="PATH",
+                details={"count": context.unpainted_paths},
+            )
+        )
 
     source: dict[str, Any] = {
         "format": "dwf",
@@ -435,12 +458,17 @@ def dwf_drawing_to_ir(
         "skipped_entity_counts": dict(sorted(context.skipped_counts.items())),
         "approximated_entities": sum(context.approximation_counts.values()),
         "embedded_images": context.embedded_images,
+        "unpainted_paths": context.unpainted_paths,
     }
     return ImportResult(
         document=document,
         diagnostics=context.diagnostics,
         statistics=statistics,
     )
+
+
+class _NothingPainted(Exception):
+    """A path the source itself does not draw."""
 
 
 def _convert_entity_safe(
@@ -453,6 +481,9 @@ def _convert_entity_safe(
     source_id = _source_id(source_entity)
     try:
         result = _convert_entity(source_entity, sheet, sheet_index, context)
+    except _NothingPainted:
+        context.unpainted_paths += 1
+        return []
     except (AttributeError, KeyError, TypeError, ValueError, OverflowError) as exc:
         if context.options.strict:
             raise ImporterError(
@@ -873,6 +904,28 @@ def _convert_path(
     figures = tuple(getattr(source_entity, "path", ()))
     if not figures:
         raise ValueError("PATH has no figures")
+    # An XPS Path is painted with its Fill brush and outlined with its Stroke
+    # brush (ECMA-388, 11.1.2 and 11.1.3). A figure's own flag IsFilled defaults
+    # to true and only says which figures of a painted path take part in the
+    # fill, and IsClosed only says how the outline is drawn (11.2.2.1): a fill
+    # closes every figure.
+    #   - no Fill brush: every figure is an outline, closed or not
+    #   - no Stroke brush: every filled figure is an area, closed or not
+    #   - both: as before, a closed filled figure is an area and the others are
+    #     outlines
+    paint = _fill_paint(source_entity.style)
+    stroked = _has_stroke(source_entity.style)
+    if paint == "none" and not stroked:
+        raise _NothingPainted
+    if paint == "image":
+        # painted with a picture: an area in the layer's colour would hide the
+        # drawing under it
+        return _convert_image_fill(
+            source_entity, source_entity.style.fill_image, figures, common, context
+        )
+    # A gradient or a pattern of other elements ("other") is not one colour:
+    # its area is left out instead of being painted in the layer's colour.
+    painted = paint == "solid"
     sampled: list[tuple[list[list[float]], bool, bool]] = []
     approximated = False
     for figure in figures:
@@ -882,14 +935,17 @@ def _convert_path(
         closed = bool(getattr(figure, "closed", False))
         if closed:
             points = _without_repeated_closure(points)
-        sampled.append((points, closed, bool(getattr(figure, "filled", False))))
+        fills = (
+            painted
+            and bool(getattr(figure, "filled", False))
+            and (closed or not stroked)
+        )
+        sampled.append((points, closed, fills))
         approximated = approximated or figure_approximated
 
     result: list[dict[str, Any]] = []
     filled = [
-        points
-        for points, closed, is_filled in sampled
-        if closed and is_filled and len(points) >= 3
+        points for points, _closed, fills in sampled if fills and len(points) >= 3
     ]
     if filled:
         hatch = {
@@ -899,10 +955,11 @@ def _convert_path(
             "loops": _hatch_loops(filled),
         }
         result.append(hatch)
-    for points, closed, is_filled in sampled:
-        if is_filled and closed:
+    for points, closed, fills in sampled:
+        if fills and len(points) >= 3:
             continue
-        if len(points) < 2:
+        if not stroked or len(points) < 2:
+            # a filled figure without area draws nothing (ECMA-388, 18.1.4)
             continue
         entity_common = common if not result else _clone_common(common, context)
         result.append(
@@ -910,10 +967,15 @@ def _convert_path(
                 **entity_common,
                 "kind": "LWPOLYLINE",
                 "vertices": points,
-                "closed": closed,
+                # a closed figure of two points is the line between them
+                "closed": closed and len(points) >= 3,
             }
         )
     if not result:
+        if paint == "other":
+            return []  # an unsupported fill and no outline: a skipped entity
+        if not stroked:
+            raise _NothingPainted
         raise ValueError("PATH has no representable figures")
     if approximated:
         context.approximation_counts["PATH"] += 1
@@ -938,6 +1000,105 @@ def _convert_path(
                     "DWF_PATH", segments
                 )
     return result
+
+
+def _convert_image_fill(
+    source_entity: Any,
+    brush: Any,
+    figures: tuple[Any, ...],
+    common: dict[str, Any],
+    context: _ConversionContext,
+) -> list[dict[str, Any]]:
+    """A path painted with an image brush becomes an ``IMAGE`` over the path.
+
+    Only the plain case is converted: one upright rectangle that one tile of
+    the picture covers (how a plot writes a raster image or a logo). A path of
+    another shape, a rotated or mirrored picture, a picture repeated inside
+    the path and a picture over the size limits stay unsupported, so the path
+    is skipped instead of being painted in one colour.
+    """
+    points = [
+        point
+        for figure in figures
+        for point in _sample_path_figure(
+            figure, context.options.curve_segments, context.scale_to_mm
+        )[0]
+    ]
+    xs = [point[0] for point in points]
+    ys = [point[1] for point in points]
+    x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+    width, height = x1 - x0, y1 - y0
+    if width <= _EPSILON or height <= _EPSILON:
+        raise _NothingPainted
+    tolerance = 1e-6 * max(width, height)
+    upright = len(figures) == 1 and all(
+        (abs(point[0] - x0) <= tolerance or abs(point[0] - x1) <= tolerance)
+        and (abs(point[1] - y0) <= tolerance or abs(point[1] - y1) <= tolerance)
+        for point in points
+    )
+    data = bytes(getattr(brush, "data", b"") or b"")
+    mime = _sniff_mime(data) if data else ""
+    if (
+        not upright
+        or mime not in ("image/png", "image/jpeg")
+        or not _one_tile_covers(brush, width, height)
+    ):
+        return []
+    pixels = int(getattr(brush, "pixel_width", 0) or 0) * int(
+        getattr(brush, "pixel_height", 0) or 0
+    )
+    if (
+        pixels > _MAX_FILL_IMAGE_PIXELS
+        or context.fill_image_bytes + len(data) > _MAX_FILL_IMAGE_BYTES
+    ):
+        return []
+    context.fill_image_bytes += len(data)
+    image_metadata = {
+        "format": mime,
+        "columns": getattr(brush, "pixel_width", None),
+        "rows": getattr(brush, "pixel_height", None),
+        "fill_brush": True,
+    }
+    # The entity's metadata may be the shared dictionary: replace, never mutate.
+    common["metadata"] = {"dwf": {**common["metadata"]["dwf"], "image": image_metadata}}
+    context.embedded_images += 1
+    extension = "png" if mime == "image/png" else "jpg"
+    return [
+        {
+            **common,
+            "kind": "IMAGE",
+            "insert": [x0, y0],
+            "width": width,
+            "height": height,
+            "name": f"dwf_fill_image_{context.embedded_images}.{extension}",
+            "mime_type": mime,
+            "data": base64.b64encode(data).decode("ascii"),
+        }
+    ]
+
+
+def _one_tile_covers(brush: Any, width: float, height: float) -> bool:
+    """Whether one upright, unmirrored tile of the brush has the size of the path."""
+    transform = tuple(getattr(brush, "transform", ()) or ())
+    size = getattr(brush, "physical_size_dip", None)
+    if len(transform) != 6 or not size:
+        return False
+    try:
+        a, b, c, d = (float(value) for value in transform[:4])
+        tile_width, tile_height = abs(a) * float(size[0]), abs(d) * float(size[1])
+    except (TypeError, ValueError):
+        return False
+    scale = max(abs(a), abs(d))
+    # Sheet coordinates run upwards and picture rows downwards: an upright
+    # picture has a positive x scale and a negative y scale.
+    if scale <= 0.0 or abs(b) > 1e-6 * scale or abs(c) > 1e-6 * scale:
+        return False
+    if a <= 0.0 or d >= 0.0:
+        return False
+    return (
+        abs(tile_width - width) <= 0.02 * width
+        and abs(tile_height - height) <= 0.02 * height
+    )
 
 
 def _convert_image(
@@ -1535,6 +1696,39 @@ def _clone_common(
     common: dict[str, Any], context: _ConversionContext
 ) -> dict[str, Any]:
     return {**common, "id": context.allocate_id()}
+
+
+def _fill_paint(style: Any) -> str:
+    """How the style paints the inside of figures.
+
+    ``"solid"`` (one colour), ``"image"`` (an image brush), ``"other"`` (a
+    brush that is not one colour: a gradient, a pattern of other elements, an
+    unsupported brush) or ``"none"``. A style that does not say (no ``fill``
+    attribute) counts as solid, in the style's colour.
+    """
+    fill = getattr(style, "fill", None)
+    if fill is None:
+        return "solid"
+    if getattr(style, "fill_image", None) is not None:
+        return "image"
+    if getattr(style, "fill_color", None) is not None:
+        return "solid"
+    if not fill:
+        return "none"
+    return "other" if getattr(style, "fill_brush", None) is not None else "solid"
+
+
+def _has_stroke(style: Any) -> bool:
+    """Whether the style outlines figures.
+
+    A style that does not say (no ``stroke_color`` attribute) counts as outlining.
+    """
+    if not hasattr(style, "stroke_color"):
+        return True
+    return (
+        getattr(style, "stroke_color", None) is not None
+        or getattr(style, "stroke_brush", None) is not None
+    )
 
 
 def _with_fill_color(common: dict[str, Any], source_entity: Any) -> dict[str, Any]:

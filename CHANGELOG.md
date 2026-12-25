@@ -1,5 +1,55 @@
 # Changelog
 
+## 0.24.1
+
+- EXB: 3D polylines are converted, with `ezexb` 0.3.5 or later. Each becomes
+  an open `LWPOLYLINE` through the XY coordinates of its stored vertices,
+  which is how CAXA shows it in the drawing; the stored vertices, with Z, are
+  in `metadata.exb.polyline_3d`. New diagnostic `EXB_POLYLINE_3D_PROJECTED`
+  when vertices leave the XY plane. These records used to be skipped as a
+  type `ezexb` does not decode. The same `ezexb` also reads on past a record
+  stored with object schema 100 and no property groups, where it used to stop
+  reading the block stream: the entities and block definitions behind such a
+  record are converted, and block references to a definition that was not
+  read resolve.
+- EXB: an attribute definition placed in a space is converted as the text
+  CAXA displays there, its tag, with the place, height, rotation, alignment
+  and style of its stored text (`TEXT` / `MTEXT` with `source.kind`
+  `AttributeDefinition`; new diagnostic `EXB_ATTRIBUTE_DEFINITIONS_DRAWN`).
+  Attribute definitions inside block definitions are templates that CAXA does
+  not draw and stay unconverted. `EXB_ATTRIBUTE_DEFINITIONS_SKIPPED` now
+  counts only those and no longer has the action `skipped`, because nothing
+  of the drawing is left out.
+- EXB: the viewports of layouts are reported as `EXB_LAYOUT_VIEWPORT_SKIPPED`
+  (info) and no longer as `EXB_UNSUPPORTED_ENTITY`. A viewport is the window
+  of a layout onto the model and holds no geometry of its own. A drawing
+  of a build that is read by the rules of its major version is not reported
+  as a partial read when such viewports are its only undecoded records.
+  `EXB_PARTIAL_READ` counts the other records in
+  `details.unsupported_entity_count` (the viewports are in
+  `details.layout_viewport_count`); for a verified build it is still
+  reported with that count at 0. `source.metadata.exb` and the statistics
+  keep the numbers of the reader. With `ezexb` 0.3.4 or earlier 3D polylines
+  stay skipped; everything else applies to every supported `ezexb`. IR
+  version unchanged.
+- DWFx: a path is converted as its XPS `Path` is drawn. The Fill brush paints
+  and the Stroke brush outlines, and the flags of a figure no longer replace
+  them (`IsFilled` defaults to true on a path without a fill; `IsClosed` only
+  says how an outline is drawn, because a fill closes every figure). A path
+  with a stroke and no fill is an outline, closed or not: its closed figures
+  used to become solid `HATCH` areas, and a closed figure of two points, the
+  line between them, was skipped with `DWF_ENTITY_CONVERSION_FAILED`. A path
+  with a fill and no stroke is an area, open or not: its open figures used to
+  become outlines. A rectangle painted with one upright tile of a picture (an
+  image brush) becomes an `IMAGE`; it used to be an area in the layer's
+  colour. Other picture fills and fills that are not one colour (gradient and
+  visual brushes) are no longer painted in one colour: the outline is kept
+  when the path has a stroke, otherwise the path is skipped
+  (`DWF_UNSUPPORTED_ENTITY`). Paths that draw nothing in the source (neither
+  brush, or a fill without area) are left out and counted by the new
+  diagnostic `DWF_UNPAINTED_PATH_IGNORED` (info). See "DWF adapter" in
+  docs/IMPORTERS.md. W2D drawings (`.dwf`) are unaffected.
+
 ## 0.24.0
 
 - KOSDIC: new importer for the drawing exchange files of the Korean

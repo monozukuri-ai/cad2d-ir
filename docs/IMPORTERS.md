@@ -297,7 +297,7 @@ markup entities are both imported.
 | circle, arc, ellipse | matching IR curve | orthogonal axes remain semantic; sheared bases are sampled and diagnosed |
 | PolyBezier | `SPLINE` | cubic controls and exact composite-Bezier knots retained |
 | text/glyph run | `TEXT` / `MTEXT` | MTEXT formatting codes are detected without stripping the source text; placement, font metadata, bounds, and glyph-outline count retained |
-| path | `LWPOLYLINE` / `HATCH` | line segments direct; Bezier/elliptical segments sampled and diagnosed |
+| path | `LWPOLYLINE` / `HATCH` / `IMAGE` | painted as the XPS Path is (see below); line segments direct; Bezier/elliptical segments sampled and diagnosed |
 | triangle strips/contour fills | solid `HATCH` | sliding triangle topology, contours, and resolved fill color retained |
 | raster image | skipped | resource, diagnostic, and aggregate count expose the unsupported boundary |
 
@@ -310,6 +310,24 @@ retains its sheet index/name and the drawing-level source metadata contains the
 sheet table. Clip paths, opacity masks, and compositing groups are not applied
 to IR geometry; their counts remain entity metadata and an aggregate diagnostic
 discloses that appearance boundary.
+
+A DWFx path is converted as its XPS `Path` is drawn. The Fill brush paints and
+the Stroke brush outlines; the flags of a figure do not replace them
+(`IsFilled` defaults to true on a path without a fill, and `IsClosed` only says
+how an outline is drawn, because a fill closes every figure):
+
+| Path | IR mapping |
+| --- | --- |
+| Stroke brush only | every figure is an `LWPOLYLINE`, closed when the figure is; a closed figure of two points is the line between them |
+| Fill brush only | every filled figure of three or more points is a loop of one solid `HATCH`, open or closed; a filled figure without area draws nothing |
+| both | a closed filled figure is a `HATCH` loop and the other figures are `LWPOLYLINE` |
+| image brush | an `IMAGE` over the path when the path is one upright rectangle that one upright tile of the picture covers (a PNG or JPEG of at most 16 million pixels, up to 32 MiB of pictures in one drawing); any other picture fill is skipped (`DWF_UNSUPPORTED_ENTITY`) instead of being painted in one colour |
+| gradient, visual or unsupported brush | no area (it is not one colour); the outline is still drawn when the path has a stroke, otherwise the path is skipped (`DWF_UNSUPPORTED_ENTITY`) |
+| neither brush | nothing |
+
+Paths that draw nothing in the source (neither brush, or only filled figures
+without area) are counted by `DWF_UNPAINTED_PATH_IGNORED` and are not skipped
+entities.
 
 DWF RGBA colors remain eight-digit `#RRGGBBAA` values in IR. Renderers must
 composite or otherwise honor the alpha channel; reducing them to seven-character
@@ -567,15 +585,18 @@ container version …").
 | LINE / CIRCLE / ARC | `LINE` / `CIRCLE` / `ARC` | arc direction from the basis handedness and the sweep sign; an arc or circle whose stored basis vectors are scaled or not perpendicular is read as CAXA draws it (the stored radius, starting along the stored X vector; `EXB_CURVE_BASIS_NORMALIZED`, needs `ezexb` after 0.3.3) |
 | construction line | `LINE` | unbounded in the drawing: drawn across the extent of the other entities of its space or block and the sheet frame (`EXB_CONSTRUCTION_LINE_CLIPPED`) |
 | POLYLINE | `LWPOLYLINE` with bulges | segment widths dropped (`EXB_POLYLINE_WIDTH_DROPPED`); a zero stored normal is the XY plane (`EXB_CURVE_BASIS_NORMALIZED`) |
+| 3D polyline | open `LWPOLYLINE` | the XY coordinates of the stored vertices, joined by straight segments, as CAXA shows the polyline in the drawing; Z is left out (`EXB_POLYLINE_3D_PROJECTED` when a vertex leaves the XY plane) and the stored vertices are in `metadata.exb.polyline_3d.vertices_stored`. Vertices above the same point become one; a polyline without any extent in XY is skipped. Needs `ezexb` 0.3.5 or later |
 | TEXT | `TEXT`, or `MTEXT` when it has `\P` or formatting | height = stored height × drawing scale; alignment code on a 3×3 grid (0 top-left … 8 bottom-right, verified against the CAXA viewer except 2; `EXB_TEXT_ALIGNMENT_ASSUMED` for 2 and unknown codes); `%c %d %p %x`, tolerance escapes and the height code inside a stack (`\S\H0.7x;2^;`) normalised, and the width factors and fonts CAXA gives Latin and CJK characters (`\W0.8^0.7;`, `\W^0.8;`, `\fArial^SimSun||;`) written as DXF codes, `\A3;` removed (`EXB_TEXT_ESCAPE_NORMALIZED`; `cad2d_ir.mtext.mtext_dxf_codes`), roughness symbols dropped (`EXB_TEXT_SYMBOL_DROPPED`); attribute texts are plain text with the width code as `width_factor`; fit-to-box texts get a `width_factor` (`EXB_TEXT_FIT_WIDTH_FACTOR`) |
-| INSERT with attached attributes | `INSERT` with `attribute_texts` | attribute texts are in the INSERT's coordinate system; `AttributeDefinition` records are skipped (`EXB_ATTRIBUTE_DEFINITIONS_SKIPPED`) |
+| INSERT with attached attributes | `INSERT` with `attribute_texts` | attribute texts are in the INSERT's coordinate system |
+| attribute definition | `TEXT` / `MTEXT` in a space, nothing in a block definition | in a space CAXA displays the definition itself, by its stored text, which is its tag: it becomes a text with the place, height, rotation, alignment and style of that stored text, whatever the attribute mode says about showing attribute values (`EXB_ATTRIBUTE_DEFINITIONS_DRAWN`; `source.kind` is `AttributeDefinition`, and tag, prompt and default value are in `metadata.exb.attribute_definition`). Inside a block definition it is a template that CAXA does not draw (`EXB_ATTRIBUTE_DEFINITIONS_SKIPPED`): a block reference shows the values of its own attributes |
 | HATCH / SOLID | `HATCH` (`solid` for SOLID) | boundary curves sampled (`EXB_HATCH_BOUNDARY_SAMPLED`); pattern name, angle, scale and line definitions kept in `metadata.exb.hatch` (`EXB_HATCH_PATTERN_PRESERVED`); a block's attached SOLID becomes a solid HATCH in the block (`EXB_BLOCK_SOLID_ATTACHED`) |
 | NURBS | `SPLINE` | weights only when they differ from 1 |
 | ELLIPSE | `ELLIPSE` | major axis = x axis rotated by the stored rotation (`EXB_ELLIPSE_AXES_ASSUMED`) |
 | Dimension (linear, diameter, radius, leader, angular, three-point angle) | `DIMENSION` with `definition.block` | the cached presentation (lines, arcs, arrow solids, block arrowheads as `INSERT`, text) goes into a `*EXB_D<id>` block; `definition.measurement`, `text`, `points.location` / `text_midpoint` and the stored fields in `source_geometry`; semantics not decoded (`EXB_DIMENSION_FROM_CACHE`). The leader type is `GENERIC` |
 | Symbol (roughness, geometric tolerance, datum, section marker), part number, table, BOM table, and any record `ezexb` returns as `CachedDisplay` (a symbol or table of another save version, a 3D view, an array, an unknown class) | `LINE`, `ARC`, `CIRCLE`, `LWPOLYLINE`, `TEXT` / `MTEXT`, solid `HATCH`, `INSERT` | the display records CAXA cached with the entity, exploded into the entity list (`EXB_CACHED_DISPLAY_EXPLODED`): each record keeps its own layer, explicit colour, width and linetype, a ByBlock value is the entity's, a hidden record or entity is `visible: false`; `source` names the entity. Values, table cells and associations are not decoded |
 | Layer / Linetype / TextStyle | tables | layer colour from the stored COLORREF, width flag 2 = stored millimetres, 3–6 = preset (`EXB_LINE_WIDTH_PRESET`); `pattern_mm` = dashes × scale; `font` = the CJK font name |
-| records `ezexb` cannot decode and that carry no cached display records (viewports, images, embedded objects) | skipped | `EXB_UNSUPPORTED_ENTITY` per record type GUID, `EXB_PARTIAL_READ` once per document |
+| viewport of a layout | skipped | the window of a layout onto the model has no geometry of its own; the model entities and the entities of the layout are unaffected (`EXB_LAYOUT_VIEWPORT_SKIPPED`, in a drawing with more than one space) |
+| other records `ezexb` cannot decode and that carry no cached display records (images, embedded objects) | skipped | `EXB_UNSUPPORTED_ENTITY` per record type GUID, with their number in `details.count`; `EXB_PARTIAL_READ` once per document |
 
 Explicit entity colours are the low 24 bits of the stored value read as a
 COLORREF (`0x00BBGGRR`); ByLayer and ByBlock colours, widths and line types are

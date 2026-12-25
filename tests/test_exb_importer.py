@@ -34,10 +34,12 @@ from cad2d_ir.importers.exb import (
     DIMENSION_KINDS,
     TEXT_ALIGNMENTS,
     VERIFIED_TEXT_ALIGNMENTS,
+    VIEWPORT_TYPE_ID,
     _arc_angles,
     _clip_line,
     _colorref_hex,
     _ConversionContext,
+    _presentation_shape,
     _record_common,
     _sample_circular,
     _sample_ellipse,
@@ -63,12 +65,24 @@ FIXTURE_SHA256 = {
     ),
     "display-16.exb": "758f9628e93a397183f296d27ea3339dbc0b80ae59c95cc4e35b697a8fe7b33d",
     "display-18.exb": "a74dbc769e0ae7179ab1964421cf83c96e44d820fc49ddccf9fba4b47da09a8b",
+    "polyline3d-16.exb": (
+        "dc32aef658421aa8f59b0f2077f07f5f8f6fb8d5a37532d4f93d24a2dff2ffd9"
+    ),
+    "polyline3d-18.exb": (
+        "64e4943d9e36b039f91f174e93498a050bd1cb89cfeeab5599cae2cefbdbab2d"
+    ),
 }
 # Records only a later ezexb than 0.3.3 returns: cached display records of
 # undecoded classes, block arrowheads, irregular stored bases, construction lines.
 needs_cached_display = pytest.mark.skipif(
     not hasattr(importlib.import_module("ezexb.complex"), "CachedDisplay"),
     reason="needs an ezexb that returns cached display records (after 0.3.3)",
+)
+# 3D polylines, and records stored with object schema 100 and no property
+# groups, which an ezexb before 0.3.5 stops at.
+needs_polyline_3d = pytest.mark.skipif(
+    not hasattr(importlib.import_module("ezexb.document"), "Polyline3D"),
+    reason="needs an ezexb that decodes 3D polylines (0.3.5 or later)",
 )
 CFB_MAGIC = bytes.fromhex("d0cf11e0a1b11ae1")
 
@@ -1041,3 +1055,496 @@ def test_handled_read_diagnostics_do_not_make_a_read_partial(monkeypatch) -> Non
     assert codes["EXB_CACHED_DISPLAY_EXPLODED"] == 1
     assert codes["EXB_CURVE_BASIS_NORMALIZED"] == 1
     assert codes["EXB_PRODUCT_BUILD_UNVERIFIED"] == 1
+
+
+# ---------------------------------------------------------------------------
+# 3D polylines, attribute definitions and the viewports of layouts
+
+
+def _diagnostic(result, code: str):
+    return next(d for d in result.diagnostics if d.code == code)
+
+
+@needs_polyline_3d
+@pytest.mark.parametrize("name", ["polyline3d-16.exb", "polyline3d-18.exb"])
+def test_polyline_3d_is_drawn_through_its_xy_coordinates(name: str) -> None:
+    result = convert_exb_file_to_ir(FIXTURES / name, strict=False)
+    document = result.document
+    validate_ir(document)
+    by_source = _by_source(document)
+
+    (planar,) = by_source["400"]
+    assert planar["kind"] == "LWPOLYLINE" and planar["closed"] is False
+    assert planar["vertices"] == [[0.0, 0.0], [30.0, 0.0], [30.0, 20.0]]
+    assert planar["source"]["kind"] == "Polyline3D"
+    assert planar["layer"] == "Test layer"
+    # Z is left out of the geometry and kept with the stored vertices.
+    (lifted,) = by_source["401"]
+    assert lifted["vertices"] == [[0.0, 40.0], [10.0, 40.0], [20.0, 50.0], [30.0, 50.0]]
+    assert lifted["metadata"]["exb"]["polyline_3d"]["vertices_stored"] == [
+        [0.0, 40.0, 0.0],
+        [10.0, 40.0, 5.0],
+        [20.0, 50.0, 12.5],
+        [30.0, 50.0, 12.5],
+    ]
+    projected = _diagnostic(result, "EXB_POLYLINE_3D_PROJECTED")
+    assert (projected.severity, projected.action) == ("warning", "projected")
+    assert projected.source_kind == "Polyline3D"
+    assert projected.details == {"count": 1, "polylines": 2, "without_extent": 0}
+    assert result.statistics["source_entity_counts"]["Polyline3D"] == 2
+    assert result.statistics["converted_entity_counts"]["LWPOLYLINE"] == 3
+
+    # A record stored with object schema 100 and no property groups, and
+    # everything behind it in the stream.
+    (bare,) = by_source["402"]
+    assert (bare["kind"], bare["p1"], bare["p2"]) == ("LINE", [50.0, 0.0], [60.0, 10.0])
+    (after,) = by_source["403"]
+    assert (after["p1"], after["p2"]) == ([60.0, 10.0], [70.0, 10.0])
+    assert "EXB_ENTITY_CONVERSION_FAILED" not in _codes(result)
+
+    exported = convert_ir_to_dxf_text(document, target_version="AC1024")
+    assert "LWPOLYLINE" in exported.dxf_text
+    plain = convert_exb_file_to_ir(
+        FIXTURES / name, strict=False, entity_provenance=False
+    )
+    validate_ir(plain.document)
+    assert [_geometry(e) for e in plain.document["entities"]] == [
+        _geometry(e) for e in document["entities"]
+    ]
+    assert all("metadata" not in e for e in plain.document["entities"])
+
+
+@needs_polyline_3d
+@pytest.mark.parametrize("name", ["polyline3d-16.exb", "polyline3d-18.exb"])
+def test_attribute_definitions_are_drawn_in_a_space_and_not_in_a_block(
+    name: str,
+) -> None:
+    result = convert_exb_file_to_ir(FIXTURES / name, strict=False)
+    document = result.document
+    by_source = _by_source(document)
+
+    # In a space the definition itself is displayed, by its tag.
+    (shown,) = by_source["404"]
+    assert (shown["kind"], shown["text"], shown["insert"]) == (
+        "TEXT",
+        "PART NAME",
+        [80.0, 20.0],
+    )
+    assert shown["height"] == 3.5 and shown["rotation"] == 0.0
+    assert (shown["halign"], shown["valign"]) == ("left", "top")
+    assert shown["style"] == "Original style" and shown["layer"] == "Test layer"
+    assert shown.get("visible", True) is True
+    assert shown["source"]["kind"] == "AttributeDefinition"
+    assert shown["metadata"]["exb"]["attribute_definition"] == {
+        "tag": "PART NAME",
+        "prompt": "Name of the part",
+        "default_value": "",
+        "mode_raw": 0x80000001,
+    }
+    # Inside a block definition it is a template: the block keeps its circle only.
+    block = document["tables"]["blocks"]["Reusable part"]
+    assert [e["kind"] for e in block["entities"]] == ["CIRCLE"]
+
+    drawn = _diagnostic(result, "EXB_ATTRIBUTE_DEFINITIONS_DRAWN")
+    assert (drawn.severity, drawn.action) == ("info", "converted")
+    assert drawn.details == {"count": 1}
+    template = _diagnostic(result, "EXB_ATTRIBUTE_DEFINITIONS_SKIPPED")
+    assert (template.severity, template.action) == ("info", None)
+    assert template.details == {"count": 1}
+    assert template.source_kind == drawn.source_kind == "AttributeDefinition"
+    assert result.statistics["converted_entity_counts"]["TEXT"] == 2
+    assert "AttributeDefinition" not in result.statistics["skipped_entity_counts"]
+
+    exported = convert_ir_to_dxf_text(document, target_version="AC1024")
+    assert "PART NAME" in exported.dxf_text and "ITEM" not in exported.dxf_text
+
+
+@needs_polyline_3d
+@pytest.mark.parametrize("name", ["polyline3d-16.exb", "polyline3d-18.exb"])
+def test_viewport_of_a_layout_is_not_an_unsupported_record(
+    name: str, monkeypatch
+) -> None:
+    result = convert_exb_file_to_ir(FIXTURES / name, strict=False)
+    document = result.document
+    codes = _codes(result)
+    assert "EXB_UNSUPPORTED_ENTITY" not in codes
+    viewport = _diagnostic(result, "EXB_LAYOUT_VIEWPORT_SKIPPED")
+    assert (viewport.severity, viewport.action) == ("info", None)
+    assert viewport.source_kind == "Viewport"
+    assert viewport.details == {"type_id": VIEWPORT_TYPE_ID, "count": 1}
+    # The layout keeps its own entities, and the reader's numbers stay as read.
+    (layout,) = document["layouts"]
+    assert layout["name"] == "Layout 1"
+    assert [e["kind"] for e in layout["entities"]] == ["LINE"]
+    assert document["source"]["metadata"]["exb"]["unsupported_types"] == {
+        VIEWPORT_TYPE_ID: 1
+    }
+    assert result.statistics["source_unsupported_entities"] == 1
+    assert result.statistics["skipped_entity_counts"] == {
+        f"unsupported:{VIEWPORT_TYPE_ID}": 1
+    }
+    # The build of the fixture is a verified one, for which any read diagnostic
+    # is reported; the viewport is not among the records that were not decoded.
+    partial = _diagnostic(result, "EXB_PARTIAL_READ")
+    assert partial.details["unsupported_entity_count"] == 0
+    assert partial.details["layout_viewport_count"] == 1
+    assert "0 of 17 records" in partial.message
+
+    # With a build that is read by the rules of its major version, a viewport
+    # alone does not make the read a partial one.
+    import dataclasses
+
+    real_read = ezexb.read
+
+    def read_as_unverified_build(path, *args, **kwargs):
+        read = real_read(path, *args, **kwargs)
+        note = dataclasses.replace(
+            read.report.diagnostics[0],
+            code="unverified_product_build",
+            message="Product build 16.4.0.12833 was not verified against a native sample.",
+        )
+        report = dataclasses.replace(
+            read.report, diagnostics=[*read.report.diagnostics, note]
+        )
+        return dataclasses.replace(read, report=report)
+
+    monkeypatch.setattr(ezexb, "read", read_as_unverified_build)
+    unverified = convert_exb_file_to_ir(FIXTURES / name, strict=False)
+    codes = _codes(unverified)
+    assert "EXB_PARTIAL_READ" not in codes and "EXB_UNSUPPORTED_ENTITY" not in codes
+    assert codes["EXB_LAYOUT_VIEWPORT_SKIPPED"] == 1
+    assert codes["EXB_PRODUCT_BUILD_UNVERIFIED"] == 1
+
+
+def _with_geometry(document, replacements: dict[int, object]):
+    """The read document with the geometry of some entities replaced."""
+    import dataclasses
+
+    entities = tuple(
+        dataclasses.replace(entity, geometry=replacements[entity.id])
+        if entity.id in replacements
+        else entity
+        for entity in document.entities
+    )
+    return dataclasses.replace(document, entities=entities)
+
+
+def _definition(text, attributes, *, visibility=None, hidden: bool = False):
+    import dataclasses
+
+    return SimpleNamespace(
+        kind="AttributeDefinition",
+        tag=SimpleNamespace(value="DRAWING NO"),
+        prompt=SimpleNamespace(value="Number of the drawing"),
+        default_value=SimpleNamespace(value="A-001"),
+        text=text,
+        text_attributes=(
+            dataclasses.replace(attributes, hide_flag_raw=0xFFFF)
+            if hidden
+            else attributes
+        ),
+        mode_raw=0x80000001,
+        visibility=visibility,
+    )
+
+
+def test_attribute_definition_is_text_in_a_space_and_a_template_in_a_block(
+    monkeypatch,
+) -> None:
+    """Runs with every supported ezexb: the definitions stand in for the text of
+    the space (entity 5) and the circle of the block (entity 2)."""
+    real_read = ezexb.read
+
+    def read_with_definitions(path, *args, **kwargs):
+        document = real_read(path, *args, **kwargs)
+        by_id = {entity.id: entity for entity in document.entities}
+        text = by_id[5]
+        return _with_geometry(
+            document,
+            {
+                5: _definition(text.geometry, text.attributes),
+                2: _definition(text.geometry, text.attributes),
+            },
+        )
+
+    plain = convert_exb_file_to_ir(FIXTURES / "document-10.exb").document
+    (stored,) = [e for e in plain["entities"] if e["kind"] == "TEXT"]
+
+    monkeypatch.setattr(ezexb, "read", read_with_definitions)
+    result = convert_exb_file_to_ir(FIXTURES / "document-10.exb")
+    document = result.document
+    validate_ir(document)
+    (shown,) = [e for e in document["entities"] if e["kind"] == "TEXT"]
+    # The stored text of the definition is what is drawn, where it is stored.
+    assert _geometry(shown) == _geometry(stored)
+    assert shown["source"]["kind"] == "AttributeDefinition"
+    assert shown["metadata"]["exb"]["attribute_definition"] == {
+        "tag": "DRAWING NO",
+        "prompt": "Number of the drawing",
+        "default_value": "A-001",
+        "mode_raw": 0x80000001,
+    }
+    assert document["tables"]["blocks"]["Reusable part"]["entities"] == []
+    drawn = _diagnostic(result, "EXB_ATTRIBUTE_DEFINITIONS_DRAWN")
+    assert (drawn.severity, drawn.action, drawn.details) == (
+        "info",
+        "converted",
+        {"count": 1},
+    )
+    template = _diagnostic(result, "EXB_ATTRIBUTE_DEFINITIONS_SKIPPED")
+    assert (template.severity, template.action, template.details) == (
+        "info",
+        None,
+        {"count": 1},
+    )
+    assert "CAXA does not draw them" in template.message
+
+
+@pytest.mark.parametrize(
+    ("visibility", "hidden", "visible"),
+    [
+        (None, False, True),
+        (True, False, True),
+        (False, False, True),
+        (None, True, False),
+    ],
+)
+def test_attribute_definition_in_a_space_is_hidden_by_its_hide_flag_only(
+    monkeypatch, visibility, hidden: bool, visible: bool
+) -> None:
+    """The attribute mode (whether attribute values are shown on a block
+    reference) does not hide the definition itself."""
+    real_read = ezexb.read
+
+    def read_with_definition(path, *args, **kwargs):
+        document = real_read(path, *args, **kwargs)
+        text = next(entity for entity in document.entities if entity.id == 5)
+        definition = _definition(
+            text.geometry, text.attributes, visibility=visibility, hidden=hidden
+        )
+        return _with_geometry(document, {5: definition})
+
+    monkeypatch.setattr(ezexb, "read", read_with_definition)
+    result = convert_exb_file_to_ir(FIXTURES / "document-10.exb")
+    (shown,) = [e for e in result.document["entities"] if e["kind"] == "TEXT"]
+    assert shown.get("visible", True) is visible
+    assert _diagnostic(result, "EXB_ATTRIBUTE_DEFINITIONS_DRAWN").details == {
+        "count": 1
+    }
+
+
+def test_attribute_definition_without_text_draws_nothing(monkeypatch) -> None:
+    import dataclasses
+
+    real_read = ezexb.read
+
+    def read_with_blank_definition(path, *args, **kwargs):
+        document = real_read(path, *args, **kwargs)
+        text = next(entity for entity in document.entities if entity.id == 5)
+        blank = dataclasses.replace(text.geometry, contents="  ")
+        return _with_geometry(document, {5: _definition(blank, text.attributes)})
+
+    monkeypatch.setattr(ezexb, "read", read_with_blank_definition)
+    result = convert_exb_file_to_ir(FIXTURES / "document-10.exb")
+    assert [e["kind"] for e in result.document["entities"]] == [
+        "LINE",
+        "ARC",
+        "LWPOLYLINE",
+        "INSERT",
+    ]
+    codes = _codes(result)
+    assert "EXB_ATTRIBUTE_DEFINITIONS_DRAWN" not in codes
+    assert "EXB_ATTRIBUTE_DEFINITIONS_SKIPPED" not in codes
+    assert result.statistics["skipped_entity_counts"] == {"AttributeDefinition": 1}
+
+
+def _polyline_3d(*vertices: tuple[float, float, float]):
+    return SimpleNamespace(kind="Polyline3D", vertices=vertices, tail_raw=0)
+
+
+def test_polyline_3d_vertices_above_one_point_become_one(monkeypatch) -> None:
+    """Runs with every supported ezexb: the polylines stand in for the line and
+    the closed polyline of the space (entities 1 and 4) and for the text (5)."""
+    real_read = ezexb.read
+
+    def read_with_polylines(path, *args, **kwargs):
+        return _with_geometry(
+            real_read(path, *args, **kwargs),
+            {
+                # A vertical step between two XY points.
+                1: _polyline_3d(
+                    (0.0, 0.0, 0.0), (5.0, 0.0, 0.0), (5.0, 0.0, 9.0), (5.0, 4.0, 9.0)
+                ),
+                # Straight up: no extent in XY.
+                4: _polyline_3d((2.0, 3.0, 0.0), (2.0, 3.0, 10.0)),
+                # In the XY plane: nothing is left out.
+                5: _polyline_3d((0.0, 1.0, 0.0), (8.0, 1.0, 0.0)),
+            },
+        )
+
+    monkeypatch.setattr(ezexb, "read", read_with_polylines)
+    result = convert_exb_file_to_ir(FIXTURES / "document-10.exb")
+    document = result.document
+    validate_ir(document)
+    by_source = _by_source(document)
+    (step,) = by_source["1"]
+    assert step["kind"] == "LWPOLYLINE" and step["closed"] is False
+    assert step["vertices"] == [[0.0, 0.0], [5.0, 0.0], [5.0, 4.0]]
+    assert len(step["metadata"]["exb"]["polyline_3d"]["vertices_stored"]) == 4
+    assert "4" not in by_source
+    (flat,) = by_source["5"]
+    assert flat["vertices"] == [[0.0, 1.0], [8.0, 1.0]]
+    projected = _diagnostic(result, "EXB_POLYLINE_3D_PROJECTED")
+    assert projected.details == {"count": 2, "polylines": 3, "without_extent": 1}
+    assert "1 without any extent in XY were skipped" in projected.message
+    assert result.statistics["skipped_entity_counts"] == {"Polyline3D": 1}
+    assert "EXB_ENTITY_CONVERSION_FAILED" not in _codes(result)
+
+
+def test_polyline_3d_in_the_xy_plane_is_not_reported(monkeypatch) -> None:
+    real_read = ezexb.read
+
+    def read_with_polyline(path, *args, **kwargs):
+        return _with_geometry(
+            real_read(path, *args, **kwargs),
+            {1: _polyline_3d((0.0, 0.0, 0.0), (5.0, 0.0, 1e-12), (5.0, 4.0, 0.0))},
+        )
+
+    monkeypatch.setattr(ezexb, "read", read_with_polyline)
+    result = convert_exb_file_to_ir(FIXTURES / "document-10.exb")
+    assert "EXB_POLYLINE_3D_PROJECTED" not in _codes(result)
+    (flat,) = _by_source(result.document)["1"]
+    assert flat["vertices"] == [[0.0, 0.0], [5.0, 0.0], [5.0, 4.0]]
+
+
+def test_polyline_3d_among_cached_display_records_is_drawn() -> None:
+    class Polyline3D:
+        def __init__(self, *vertices: tuple[float, float, float]) -> None:
+            self.vertices = vertices
+
+    context = _ConversionContext(options=ImportOptions(), document=None)
+    base = {"id": "X", "layer": "0", "metadata": {"exb": {"color_raw": 0}}}
+    record = SimpleNamespace(
+        category="Annotation",
+        geometry=Polyline3D((0.0, 0.0, 1.0), (4.0, 0.0, 1.0), (4.0, 3.0, 2.0)),
+    )
+    entity = _presentation_shape(record, base, context, count=True)
+    assert entity["kind"] == "LWPOLYLINE" and entity["closed"] is False
+    assert entity["vertices"] == [[0.0, 0.0], [4.0, 0.0], [4.0, 3.0]]
+    assert entity["metadata"]["exb"]["color_raw"] == 0
+    assert len(entity["metadata"]["exb"]["polyline_3d"]["vertices_stored"]) == 3
+    # Straight up: nothing to draw, and not a record without an IR form.
+    upright = SimpleNamespace(
+        category="Annotation", geometry=Polyline3D((1.0, 1.0, 0.0), (1.0, 1.0, 5.0))
+    )
+    assert _presentation_shape(upright, base, context, count=True) == {}
+    broken = SimpleNamespace(
+        category="Annotation",
+        geometry=Polyline3D((1.0, 1.0, 0.0), (1.0, math.inf, 5.0)),
+    )
+    assert _presentation_shape(broken, base, context, count=True) is None
+    assert context.counts["polyline_3d"] == 2
+    assert context.counts["polyline_3d_projected"] == 2
+    assert context.counts["polyline_3d_without_extent"] == 1
+
+
+def _with_viewport_record(document, *, spaces: int):
+    """The partial document with its unknown record read as a viewport, in a
+    drawing of one space or of two."""
+    import dataclasses
+
+    diagnostics = [
+        dataclasses.replace(d, type_id=VIEWPORT_TYPE_ID)
+        if d.code == "unsupported_entity"
+        else d
+        for d in document.report.diagnostics
+    ]
+    report = dataclasses.replace(document.report, diagnostics=diagnostics)
+    (space,) = document.spaces
+    layout = dataclasses.replace(space, id=-8, block_id=-999)
+    space_context = dataclasses.replace(
+        document.space_context,
+        spaces=(space, layout) if spaces == 2 else (space,),
+    )
+    return dataclasses.replace(document, report=report, space_context=space_context)
+
+
+@pytest.mark.parametrize("spaces", [1, 2])
+def test_viewport_record_is_separated_only_in_a_drawing_with_layouts(
+    monkeypatch, spaces: int
+) -> None:
+    real_read = ezexb.read
+    monkeypatch.setattr(
+        ezexb,
+        "read",
+        lambda path, *args, **kwargs: _with_viewport_record(
+            real_read(path, *args, **kwargs), spaces=spaces
+        ),
+    )
+    result = convert_exb_file_to_ir(FIXTURES / "document-partial.exb")
+    codes = _codes(result)
+    partial = _diagnostic(result, "EXB_PARTIAL_READ")
+    assert result.statistics["skipped_entity_counts"] == {
+        f"unsupported:{VIEWPORT_TYPE_ID}": 1
+    }
+    if spaces == 1:
+        # Without a layout there is no window onto the model to speak of.
+        assert "EXB_LAYOUT_VIEWPORT_SKIPPED" not in codes
+        unsupported = _diagnostic(result, "EXB_UNSUPPORTED_ENTITY")
+        assert unsupported.details == {"type_id": VIEWPORT_TYPE_ID, "count": 1}
+        assert partial.details["unsupported_entity_count"] == 1
+        assert partial.details["layout_viewport_count"] == 0
+    else:
+        assert "EXB_UNSUPPORTED_ENTITY" not in codes
+        viewport = _diagnostic(result, "EXB_LAYOUT_VIEWPORT_SKIPPED")
+        assert (viewport.severity, viewport.action) == ("info", None)
+        assert viewport.details == {"type_id": VIEWPORT_TYPE_ID, "count": 1}
+        assert partial.details["unsupported_entity_count"] == 0
+        assert partial.details["layout_viewport_count"] == 1
+
+
+def test_unsupported_records_beside_a_viewport_keep_the_read_partial(
+    monkeypatch,
+) -> None:
+    """A viewport and a record of an unknown class in a drawing with a layout,
+    read by the rules of the major version: the unknown record is what makes
+    the read partial, and the numbers name it alone."""
+    import dataclasses
+
+    real_read = ezexb.read
+
+    def read_with_two_records(path, *args, **kwargs):
+        document = _with_viewport_record(real_read(path, *args, **kwargs), spaces=2)
+        viewport = next(
+            d for d in document.report.diagnostics if d.code == "unsupported_entity"
+        )
+        unknown = dataclasses.replace(
+            viewport, type_id="11111111-1111-1111-1111-111111111111", record_id=901
+        )
+        note = dataclasses.replace(
+            viewport,
+            code="unverified_product_build",
+            message="Product build 10.0.0.1234 was not verified against a native sample.",
+        )
+        report = dataclasses.replace(
+            document.report,
+            unsupported_entity_count=2,
+            diagnostics=[*document.report.diagnostics, unknown, note],
+        )
+        return dataclasses.replace(document, report=report)
+
+    monkeypatch.setattr(ezexb, "read", read_with_two_records)
+    result = convert_exb_file_to_ir(FIXTURES / "document-partial.exb")
+    codes = _codes(result)
+    assert codes["EXB_LAYOUT_VIEWPORT_SKIPPED"] == 1
+    assert codes["EXB_UNSUPPORTED_ENTITY"] == 1
+    unsupported = _diagnostic(result, "EXB_UNSUPPORTED_ENTITY")
+    assert unsupported.details == {
+        "type_id": "11111111-1111-1111-1111-111111111111",
+        "count": 1,
+    }
+    assert "viewports" not in unsupported.message
+    partial = _diagnostic(result, "EXB_PARTIAL_READ")
+    assert partial.details["unsupported_entity_count"] == 1
+    assert partial.details["layout_viewport_count"] == 1
+    assert result.statistics["source_unsupported_entities"] == 2

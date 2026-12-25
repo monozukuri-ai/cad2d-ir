@@ -142,8 +142,13 @@ _HANDLED_READ_CODES = frozenset(
         # read as CAXA draws them (EXB_CURVE_BASIS_NORMALIZED)
         "nonorthonormal_circular_basis",
         "degenerate_polyline_normal",
+        # drawn through its XY coordinates (EXB_POLYLINE_3D_PROJECTED)
+        "nonplanar_polyline_3d",
     }
 )
+# The record type of a viewport: the window of a layout space onto the model.
+# It has no geometry of its own.
+VIEWPORT_TYPE_ID = "257d27f1-f719-424a-bcd0-4f1bd6540b14"
 # Style sources whose value belongs on the entity itself.
 _OWN_VALUE_SOURCES = frozenset({"explicit", "by_block"})
 
@@ -211,6 +216,9 @@ class _ConversionContext:
     unresolved_styles: set[int] = field(default_factory=set)
     hatch_vertices: int = 0
     next_entity_number: int = 1
+    # True while the members of a space are converted, False inside a block
+    # definition: an attribute definition is drawn only in a space.
+    in_space: bool = False
 
     def allocate_id(self) -> str:
         entity_id = f"EXB_E{self.next_entity_number:08d}"
@@ -336,6 +344,7 @@ def exb_document_to_ir(
     entities: list[dict[str, Any]] = []
     layouts: list[dict[str, Any]] = []
     layout_names: set[str] = set()
+    context.in_space = True
     for space in document.spaces:
         scope: list[dict[str, Any]] = []
         for index in _members(document, space):
@@ -740,6 +749,10 @@ def _convert_entity(entity: Any, context: _ConversionContext) -> list[dict[str, 
     kind = str(entity.kind)
     geometry = entity.geometry
     if kind == "AttributeDefinition":
+        if context.in_space:
+            return _attribute_definition_text(entity, context)
+        # Inside a block definition it is a template that CAXA does not draw:
+        # a block reference shows the values of its own attributes.
         context.counts["attribute_definitions"] += 1
         return []
     common = _entity_common(entity, context)
@@ -789,6 +802,12 @@ def _convert_entity(entity: Any, context: _ConversionContext) -> list[dict[str, 
         return [
             context.add_converted({**common, **_polyline_fields(geometry, context)})
         ]
+    if kind == "Polyline3D":
+        fields = _polyline_3d_fields(geometry, common, context)
+        if fields is None:
+            context.skipped_counts[kind] += 1
+            return []
+        return [context.add_converted({**common, **fields})]
     if kind == "Text":
         fields = _text_fields(geometry, context)
         if fields is None:
@@ -992,6 +1011,72 @@ def _polyline_fields(geometry: Any, context: _ConversionContext) -> dict[str, An
     if widths:
         context.counts["polyline_width_dropped"] += 1
     return {"kind": "LWPOLYLINE", "vertices": vertices, "closed": bool(geometry.closed)}
+
+
+def _polyline_3d_fields(
+    geometry: Any, common: dict[str, Any], context: _ConversionContext
+) -> dict[str, Any] | None:
+    """A 3D polyline as CAXA draws it in the plane: through its XY coordinates.
+
+    The stored vertices have no bulges or widths and the chain is open. A chain
+    without any extent in XY (every vertex above the same point) draws nothing
+    and yields ``None``.
+    """
+    stored = [[float(value) for value in vertex] for vertex in geometry.vertices]
+    for vertex in stored:
+        if len(vertex) != 3 or not all(math.isfinite(value) for value in vertex):
+            raise ValueError("3D polyline vertex is not a finite XYZ triple")
+    context.counts["polyline_3d"] += 1
+    if any(abs(z) > _EPSILON * max(abs(x), abs(y), 1.0) for x, y, z in stored):
+        context.counts["polyline_3d_projected"] += 1
+    vertices = _dedupe([vertex[:2] for vertex in stored])
+    if len(vertices) < 2:
+        context.counts["polyline_3d_without_extent"] += 1
+        return None
+    fields: dict[str, Any] = {
+        "kind": "LWPOLYLINE",
+        "vertices": vertices,
+        "closed": False,
+    }
+    exb_metadata = _exb_metadata(common)
+    if exb_metadata is not None:
+        fields["metadata"] = {
+            "exb": {**exb_metadata, "polyline_3d": {"vertices_stored": stored}}
+        }
+    return fields
+
+
+def _attribute_definition_text(
+    entity: Any, context: _ConversionContext
+) -> list[dict[str, Any]]:
+    """The text of an attribute definition placed in a space.
+
+    Outside of a block definition CAXA displays the definition itself, by its
+    stored text, which is its tag. Its place, height, rotation, alignment and
+    style are those of that stored text. The attribute mode says whether the
+    values of the attribute are shown on a block reference; it does not hide
+    the definition, which CAXA draws either way.
+    """
+    geometry = entity.geometry
+    fields = _text_fields(geometry.text, context)
+    if fields is None:
+        context.skipped_counts["AttributeDefinition"] += 1
+        context.counts["empty_text"] += 1
+        return []
+    common = _entity_common(entity, context)
+    if int(geometry.text_attributes.hide_flag_raw) != 0:
+        common["visible"] = False
+    result = {**common, **fields}
+    exb_metadata = _exb_metadata(result)
+    if exb_metadata is not None:
+        exb_metadata["attribute_definition"] = {
+            "tag": str(geometry.tag.value),
+            "prompt": str(geometry.prompt.value),
+            "default_value": str(geometry.default_value.value),
+            "mode_raw": None if geometry.mode_raw is None else int(geometry.mode_raw),
+        }
+    context.counts["attribute_definitions_drawn"] += 1
+    return [context.add_converted(result)]
 
 
 def normalize_text(contents: str, counts: Counter[str] | None = None) -> str:
@@ -1325,6 +1410,14 @@ def _presentation_shape(
             entity = {**base, **_polyline_fields(shape, context)}
         except ValueError:
             return None
+    elif shape_kind == "Polyline3D":
+        try:
+            fields = _polyline_3d_fields(shape, base, context)
+        except ValueError:
+            return None
+        if fields is None:
+            return {}
+        entity = {**base, **fields}
     elif shape_kind == "Text":
         fields = _text_fields(shape, context)
         if fields is None:
@@ -1943,10 +2036,24 @@ def _append_summary_diagnostics(
                 details={"product_build": str(document.file_info.product_build.value)},
             )
         )
+    # The viewports of layouts are windows onto the model, not drawing content
+    # (EXB_LAYOUT_VIEWPORT_SKIPPED): they do not make a read partial.
+    layout_viewports = (
+        unsupported.get(VIEWPORT_TYPE_ID, 0) if len(document.spaces) > 1 else 0
+    )
+    undecoded = int(report.unsupported_entity_count) - layout_viewports
     only_unverified_build = (
         unverified_build is not None
-        and int(report.unsupported_entity_count) == 0
-        and all(d.code in _HANDLED_READ_CODES for d in report.diagnostics)
+        and undecoded == 0
+        and all(
+            d.code in _HANDLED_READ_CODES
+            or (
+                layout_viewports
+                and d.code == "unsupported_entity"
+                and str(d.type_id) == VIEWPORT_TYPE_ID
+            )
+            for d in report.diagnostics
+        )
     )
     if not report.complete and not only_unverified_build and not legacy:
         diagnostics.append(
@@ -1955,14 +2062,15 @@ def _append_summary_diagnostics(
                 severity="warning",
                 message=(
                     "ezexb read the drawing in partial mode: "
-                    f"{report.unsupported_entity_count} of "
+                    f"{undecoded} of "
                     f"{report.top_level_record_count} records could not be decoded "
                     "(see EXB_UNSUPPORTED_ENTITY) and the dimension semantics are "
                     "not decoded."
                 ),
                 details={
                     "decoded_entity_count": int(report.decoded_entity_count),
-                    "unsupported_entity_count": int(report.unsupported_entity_count),
+                    "unsupported_entity_count": undecoded,
+                    "layout_viewport_count": layout_viewports,
                     "top_level_record_count": int(report.top_level_record_count),
                     "read_diagnostics": dict(
                         Counter(diagnostic.code for diagnostic in report.diagnostics)
@@ -1974,6 +2082,24 @@ def _append_summary_diagnostics(
         unsupported.items(), key=lambda item: (-item[1], item[0])
     ):
         context.skipped_counts[f"unsupported:{type_id}"] += count
+        if type_id == VIEWPORT_TYPE_ID and layout_viewports:
+            # Not drawing content: the model the window shows is converted in
+            # full, and so are the entities of the layout itself.
+            diagnostics.append(
+                ImportDiagnostic(
+                    code="EXB_LAYOUT_VIEWPORT_SKIPPED",
+                    severity="info",
+                    message=(
+                        f"{count} viewports of layout spaces (the windows of a "
+                        "layout onto the model) were not converted. They hold no "
+                        "geometry of their own: the model entities and the "
+                        "entities of each layout are unaffected."
+                    ),
+                    source_kind="Viewport",
+                    details={"type_id": type_id, "count": count},
+                )
+            )
+            continue
         diagnostics.append(
             ImportDiagnostic(
                 code="EXB_UNSUPPORTED_ENTITY",
@@ -1981,7 +2107,7 @@ def _append_summary_diagnostics(
                 message=(
                     f"Skipped {count} EXB records of type {type_id}: ezexb does not "
                     "decode this record type and it carries no cached display "
-                    "records (viewports, images and embedded objects, for example)."
+                    "records (images and embedded objects, for example)."
                 ),
                 source_kind=type_id,
                 action="skipped",
@@ -2079,6 +2205,32 @@ def _append_summary_diagnostics(
                 details={
                     "circular": read_codes["nonorthonormal_circular_basis"],
                     "polyline_normals": read_codes["degenerate_polyline_normal"],
+                },
+            )
+        )
+    if counts["polyline_3d_projected"] or counts["polyline_3d_without_extent"]:
+        diagnostics.append(
+            ImportDiagnostic(
+                code="EXB_POLYLINE_3D_PROJECTED",
+                severity="warning",
+                message=(
+                    f"{counts['polyline_3d_projected']} of {counts['polyline_3d']} 3D "
+                    "polylines store vertices that leave the XY plane; they were "
+                    "drawn through their XY coordinates, as CAXA shows them in the "
+                    "drawing, and Z was left out"
+                    + (
+                        f"; {counts['polyline_3d_without_extent']} without any extent "
+                        "in XY were skipped."
+                        if counts["polyline_3d_without_extent"]
+                        else "."
+                    )
+                ),
+                source_kind="Polyline3D",
+                action="projected",
+                details={
+                    "count": counts["polyline_3d_projected"],
+                    "polylines": counts["polyline_3d"],
+                    "without_extent": counts["polyline_3d_without_extent"],
                 },
             )
         )
@@ -2269,13 +2421,28 @@ def _append_summary_diagnostics(
                 code="EXB_ATTRIBUTE_DEFINITIONS_SKIPPED",
                 severity="info",
                 message=(
-                    f"{counts['attribute_definitions']} attribute definitions (title "
-                    "block templates) were not converted; the attribute values a block "
-                    "reference carries are kept as attribute_texts on the INSERT."
+                    f"{counts['attribute_definitions']} attribute definitions inside "
+                    "block definitions (title block templates) were not converted: "
+                    "CAXA does not draw them. The attribute values a block reference "
+                    "carries are kept as attribute_texts on the INSERT."
                 ),
                 source_kind="AttributeDefinition",
-                action="skipped",
                 details={"count": counts["attribute_definitions"]},
+            )
+        )
+    if counts["attribute_definitions_drawn"]:
+        diagnostics.append(
+            ImportDiagnostic(
+                code="EXB_ATTRIBUTE_DEFINITIONS_DRAWN",
+                severity="info",
+                message=(
+                    f"{counts['attribute_definitions_drawn']} attribute definitions "
+                    "placed in a space became TEXT entities that show their tag, "
+                    "where CAXA draws them."
+                ),
+                source_kind="AttributeDefinition",
+                action="converted",
+                details={"count": counts["attribute_definitions_drawn"]},
             )
         )
     if counts["block_solid"]:
