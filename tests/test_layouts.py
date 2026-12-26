@@ -368,7 +368,11 @@ def test_viewport_of_size_zero_is_left_out_without_an_error() -> None:
     (layout,) = document["layouts"]
     assert "viewports" not in layout
     assert not [d for d in diagnostics if d.severity == "error"]
-    assert any("VIEWPORT without a window" in message for message in warnings)
+    # It shows nothing: it is no lost entity and gives no warning.
+    assert warnings == []
+    (ignored,) = [d for d in diagnostics if d.code == "DXF_NONGRAPHIC_ENTITY_IGNORED"]
+    assert (ignored.severity, ignored.action) == ("info", None)
+    assert ignored.details == {"count": 1, "kinds": {"VIEWPORT": 1}}
 
 
 def test_viewport_without_status_flags_is_off_at_status_zero() -> None:
@@ -939,7 +943,13 @@ def test_dwg_viewport_without_a_window_does_not_stop_a_strict_conversion() -> No
 
     (layout,) = result.document["layouts"]
     assert [viewport["id"] for viewport in layout["viewports"]] == ["V0x2A"]
-    assert result.statistics["skipped_entity_counts"] == {"VIEWPORT": 1}
+    # It shows nothing: it is not counted with the entities that were left out.
+    assert result.statistics["skipped_entity_counts"] == {}
+    (ignored,) = [
+        d for d in result.diagnostics if d.code == "DWG_NONGRAPHIC_ENTITY_IGNORED"
+    ]
+    assert (ignored.severity, ignored.action) == ("info", None)
+    assert ignored.details == {"count": 1, "kinds": {"VIEWPORT": 1}}
     assert not [d for d in result.diagnostics if d.severity == "error"]
 
 

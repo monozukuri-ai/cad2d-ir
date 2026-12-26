@@ -12,14 +12,15 @@ import math
 import re
 import struct
 import unicodedata
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterable, Literal
 
 from cad2d_ir import model3d as _model3d
 from cad2d_ir._native import native_core
 from cad2d_ir.constants import CURRENT_IR_VERSION
-from cad2d_ir.diagnostics import ExportDiagnostic
+from cad2d_ir.diagnostics import ExportDiagnostic, source_kind_name
 from cad2d_ir.layouts import (
     is_active_paper_space_block_name,
     is_paper_space_block_name,
@@ -38,6 +39,12 @@ from cad2d_ir.mtext import (
     mtext_lines,
     mtext_plain,
     mtext_source_text,
+)
+from cad2d_ir.multileader import (
+    MultiLeaderLookup,
+    attach_multileader_attributes,
+    dxf_multileader_row,
+    explode_multileader,
 )
 from cad2d_ir.schema import validate_ir
 from cad2d_ir.tolerance import explode_tolerance
@@ -362,6 +369,10 @@ def _pairs_to_ir(
     )
     dimstyles = _dimstyle_sizes(sections.get("TABLES", []))
     image_defs = _image_definitions(sections.get("OBJECTS", []))
+    tally = _ImportTally()
+    references = _HandleReferences(
+        sections.get("TABLES", []), sections.get("BLOCKS", [])
+    )
     # The model space records are let go as they are converted
     entities = _entity_records_to_ir(
         model_records,
@@ -372,6 +383,8 @@ def _pairs_to_ir(
         image_defs=image_defs,
         model3d=model3d,
         release_records=True,
+        tally=tally,
+        references=references,
     )
     del model_records
     paper_space_blocks: dict[str, list[tuple[str, list[DXFPair]]]] = {}
@@ -384,6 +397,8 @@ def _pairs_to_ir(
         dimstyles=dimstyles,
         image_defs=image_defs,
         model3d=model3d,
+        tally=tally,
+        references=references,
     )
     tables = _tables_to_ir(sections.get("TABLES", []))
     if blocks:
@@ -398,7 +413,10 @@ def _pairs_to_ir(
         default_text_height=default_text_height,
         dimstyles=dimstyles,
         image_defs=image_defs,
+        tally=tally,
+        references=references,
     )
+    _append_tally_diagnostics(tally, diagnostics, warnings)
 
     ir_document: dict[str, Any] = {
         "format": "cad2d-ir",
@@ -1139,6 +1157,8 @@ def _entity_records_to_ir(
     image_defs: dict[str, dict[str, Any]] | None = None,
     model3d: _model3d.Model3DCollector | None = None,
     release_records: bool = False,
+    tally: _ImportTally | None = None,
+    references: _HandleReferences | None = None,
 ) -> list[dict[str, Any]]:
     projection = _detect_axis_projection(records)
     if projection is not None:
@@ -1170,6 +1190,8 @@ def _entity_records_to_ir(
         model3d=model3d,
         model3d_scope=None,
         release_records=release_records,
+        tally=tally,
+        references=references,
     )
 
 
@@ -1183,6 +1205,8 @@ def _blocks_to_ir(
     dimstyles: dict[str, dict[str, float]] | None = None,
     image_defs: dict[str, dict[str, Any]] | None = None,
     model3d: _model3d.Model3DCollector | None = None,
+    tally: _ImportTally | None = None,
+    references: _HandleReferences | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Block definitions by name.
 
@@ -1245,6 +1269,8 @@ def _blocks_to_ir(
                 image_defs=image_defs,
                 model3d=model3d,
                 model3d_scope=name,
+                tally=tally,
+                references=references,
             ),
         }
     return blocks
@@ -1516,6 +1542,8 @@ def _layouts_to_ir(
     default_text_height: float,
     dimstyles: dict[str, dict[str, float]] | None = None,
     image_defs: dict[str, dict[str, Any]] | None = None,
+    tally: _ImportTally | None = None,
+    references: _HandleReferences | None = None,
 ) -> list[dict[str, Any]]:
     """Paper-space layouts of a DXF file, in tab order.
 
@@ -1578,6 +1606,8 @@ def _layouts_to_ir(
             in_block=False,
             dimstyles=dimstyles,
             image_defs=image_defs,
+            tally=tally,
+            references=references,
         )
         viewports: list[dict[str, Any]] = []
         viewport_records = [pairs for kind, pairs in records if kind == "VIEWPORT"]
@@ -1588,9 +1618,13 @@ def _layouts_to_ir(
             if _viewport_has_no_window(pairs):
                 # A viewport of size zero (switched off and never regenerated)
                 # shows nothing; it is no malformed record.
-                _warn(
-                    warnings, f"[LAYOUT:{name}] DXF VIEWPORT without a window skipped"
-                )
+                if tally is not None:
+                    tally.nongraphic["VIEWPORT"] += 1
+                else:
+                    _warn(
+                        warnings,
+                        f"[LAYOUT:{name}] DXF VIEWPORT without a window skipped",
+                    )
                 continue
             try:
                 viewport = _viewport_from_pairs(pairs, layer_names_by_handle)
@@ -1730,8 +1764,311 @@ _CONVERTIBLE_DXF_KINDS = frozenset(
         "TRACE",
         "LEADER",
         "TOLERANCE",
+        "MULTILEADER",
+        "MLEADER",
+        "ACAD_TABLE",
     }
 )
+# Records that put nothing on a drawing. A light and a camera are aids for
+# rendering a 3D view: a program shows them as a glyph on the screen and does
+# not plot them. A viewport is a window of a paper-space sheet; where it has
+# no sheet (in model space or in a block) or no window, it shows nothing.
+# VERTEX and SEQEND belong to a POLYLINE or an INSERT and are nothing on their
+# own.
+_NONGRAPHIC_DXF_KINDS = frozenset({"CAMERA", "LIGHT", "SEQEND", "VERTEX", "VIEWPORT"})
+# Entity kinds a program draws from their own data, or from another file (an
+# underlay), whatever picture a drawing stores for them. An entity of any
+# other kind belongs to an application: a program without that application
+# shows the picture the drawing stores for it (its proxy graphic), and nothing
+# when that picture is empty.
+SELF_DRAWN_ENTITY_KINDS: frozenset[str] = frozenset(
+    {
+        "3DFACE",
+        "3DSOLID",
+        "ACAD_TABLE",
+        "ARC",
+        "ARCALIGNEDTEXT",
+        "ARC_DIMENSION",
+        "ATTDEF",
+        "ATTRIB",
+        "BODY",
+        "CIRCLE",
+        "DGNUNDERLAY",
+        "DIMENSION",
+        "DWFUNDERLAY",
+        "ELLIPSE",
+        "EXTRUDEDSURFACE",
+        "GEOPOSITIONMARKER",
+        "HATCH",
+        "HELIX",
+        "IMAGE",
+        "INSERT",
+        "LARGE_RADIAL_DIMENSION",
+        "LEADER",
+        "LINE",
+        "LOFTEDSURFACE",
+        "LWPOLYLINE",
+        "MESH",
+        "MINSERT",
+        "MLEADER",
+        "MLINE",
+        "MPOLYGON",
+        "MTEXT",
+        "MULTILEADER",
+        "NURBSURFACE",
+        "OLE2FRAME",
+        "OLEFRAME",
+        "PDFUNDERLAY",
+        "PLANESURFACE",
+        "POINT",
+        "POINTCLOUD",
+        "POINTCLOUDEX",
+        "POLYLINE",
+        "POLYLINE_2D",
+        "POLYLINE_3D",
+        "POLYLINE_MESH",
+        "POLYLINE_PFACE",
+        "RAY",
+        "REGION",
+        "REVOLVEDSURFACE",
+        "RTEXT",
+        "SECTIONOBJECT",
+        "SHAPE",
+        "SOLID",
+        "SPLINE",
+        "SURFACE",
+        "SWEPTSURFACE",
+        "TEXT",
+        "TOLERANCE",
+        "TRACE",
+        "WIPEOUT",
+        "XLINE",
+    }
+)
+# A proxy graphic begins with its size and the number of its items: one of
+# eight bytes holds no item.
+_EMPTY_PROXY_GRAPHIC_SIZE = 8
+
+
+@dataclass(slots=True)
+class _ImportTally:
+    """What the reader counts over all sections of a file for its summaries."""
+
+    # Entities of a kind the reader does not convert, by kind.
+    unsupported: Counter[str] = field(default_factory=Counter)
+    # Records that put nothing on the drawing, by kind.
+    nongraphic: Counter[str] = field(default_factory=Counter)
+    # Entities of an application whose stored picture is empty, by kind.
+    unshown: Counter[str] = field(default_factory=Counter)
+    # Multileaders drawn as their parts, and what was left out or estimated.
+    multileaders: int = 0
+    multileader_notes: Counter[str] = field(default_factory=Counter)
+    # Tables drawn through the block that holds their lines and texts.
+    tables: int = 0
+
+
+class _HandleReferences:
+    """What a MULTILEADER or a table names in other sections: read when the
+    first one asks.
+
+    Text styles, linetypes and block records are in the TABLES section, the
+    blocks and their attribute definitions in the BLOCKS section.
+    """
+
+    def __init__(self, table_pairs: list[DXFPair], block_pairs: list[DXFPair]) -> None:
+        self._table_pairs = table_pairs
+        self._block_pairs = block_pairs
+        self._names: dict[str, dict[int, str]] | None = None
+        self._width_factors: dict[int, float] = {}
+        # Attribute definitions with the base point of their block.
+        self._definitions: dict[int, tuple[list[DXFPair], list[float]]] | None = None
+        self._blocks: dict[str, str] = {}
+
+    @property
+    def lookup(self) -> MultiLeaderLookup:
+        # Made when asked and not kept: an object that held functions bound
+        # to itself would stay, with the pairs of both sections, until the
+        # collector runs.
+        return MultiLeaderLookup(
+            text_style=lambda handle: self._name("STYLE", handle),
+            block_name=self._block_of_record,
+            linetype=lambda handle: self._name("LTYPE", handle),
+            text_width_factor=self._width_factor,
+        )
+
+    def _tables(self) -> dict[str, dict[int, str]]:
+        if self._names is None:
+            names: dict[str, dict[int, str]] = {
+                "STYLE": {},
+                "BLOCK_RECORD": {},
+                "LTYPE": {},
+            }
+            for kind, pairs in _pairs_to_records(self._table_pairs):
+                if kind not in names:
+                    continue
+                handle = _handle_value(_first_string(pairs, 5))
+                name = _first_string(pairs, 2)
+                if handle is None or not name:
+                    continue
+                names[kind][handle] = name
+                if kind == "STYLE":
+                    try:
+                        factor = _first_float(pairs, 41, default=None)
+                    except ValueError:
+                        factor = None
+                    if factor is not None and math.isfinite(factor) and factor > 0.0:
+                        self._width_factors[handle] = factor
+            self._names = names
+        return self._names
+
+    def _name(self, table: str, handle: int) -> str | None:
+        return self._tables()[table].get(handle)
+
+    def _width_factor(self, handle: int) -> float | None:
+        self._tables()
+        return self._width_factors.get(handle)
+
+    def _scan_blocks(self) -> dict[int, tuple[list[DXFPair], list[float]]]:
+        if self._definitions is None:
+            definitions: dict[int, tuple[list[DXFPair], list[float]]] = {}
+            base_point = [0.0, 0.0]
+            for kind, pairs in _pairs_to_records(self._block_pairs):
+                if kind == "BLOCK":
+                    name = _first_string(pairs, 2) or _first_string(pairs, 3)
+                    if name:
+                        self._blocks.setdefault(name.upper(), name)
+                    try:
+                        base_point = [
+                            _first_float(pairs, 10, default=0.0) or 0.0,
+                            _first_float(pairs, 20, default=0.0) or 0.0,
+                        ]
+                    except ValueError:
+                        base_point = [0.0, 0.0]
+                elif kind == "ATTDEF":
+                    key = _handle_value(_first_string(pairs, 5))
+                    if key is not None:
+                        definitions[key] = (pairs, base_point)
+            self._definitions = definitions
+        return self._definitions
+
+    def block(self, name: str | None) -> str | None:
+        """The name of a block as the BLOCKS section spells it, if it is defined."""
+        if not name:
+            return None
+        self._scan_blocks()
+        return self._blocks.get(name.upper())
+
+    def _block_of_record(self, handle: int) -> str | None:
+        return self.block(self._name("BLOCK_RECORD", handle))
+
+    def attribute_definition(self, handle: int) -> dict[str, Any] | None:
+        """An attribute definition of a block as the text it places, by handle.
+
+        The text is where a reference to the block at the origin shows it.
+        """
+        found = self._scan_blocks().get(handle)
+        if found is None:
+            return None
+        pairs, base_point = found
+        try:
+            attribute = _attribute_from_pairs(pairs)
+        except ValueError:
+            return None
+        if attribute is None or attribute[2] is None:
+            return None
+        text = dict(attribute[2])
+        text["insert"] = [
+            text["insert"][0] - base_point[0],
+            text["insert"][1] - base_point[1],
+        ]
+        return text
+
+
+def _append_tally_diagnostics(
+    tally: _ImportTally,
+    diagnostics: list[ImportDiagnostic] | None,
+    warnings: list[str] | None,
+) -> None:
+    """One summary per kind for what the reader left out, as the DWG importer gives."""
+    if tally.multileaders:
+        notes = tally.multileader_notes
+        message = (
+            f"Drew {tally.multileaders} DXF multileaders as their leader lines, "
+            "arrowheads and labels."
+        )
+        if notes["estimated_extents"]:
+            message += (
+                f" The length of {notes['estimated_extents']} lines under a text "
+                "or frames around one is estimated: it depends on the font."
+            )
+        if notes["background_masks"]:
+            message += (
+                f" The background fill behind {notes['background_masks']} texts "
+                "is not drawn."
+            )
+        _import_diagnose(
+            diagnostics,
+            warnings,
+            code="DXF_MULTILEADER_AS_LINES",
+            severity="info",
+            message=message,
+            source_kind="MULTILEADER",
+            action="exploded",
+            details={"count": tally.multileaders, **dict(sorted(notes.items()))},
+        )
+    if tally.tables:
+        _import_diagnose(
+            diagnostics,
+            warnings,
+            code="DXF_TABLE_AS_BLOCK",
+            severity="info",
+            message=(
+                f"Drew {tally.tables} DXF tables as references to the blocks that "
+                "hold their lines and texts; the cells are not kept as a table."
+            ),
+            source_kind="ACAD_TABLE",
+            action="converted",
+            details={"count": tally.tables},
+        )
+    for kind, count in sorted(tally.unsupported.items()):
+        _import_diagnose(
+            diagnostics,
+            warnings,
+            code="DXF_UNSUPPORTED_ENTITY",
+            severity="warning",
+            message=f"Skipped {count} unsupported DXF {kind} entities.",
+            source_kind=kind,
+            action="skipped",
+            details={"count": count},
+        )
+    if tally.unshown:
+        total = sum(tally.unshown.values())
+        _import_diagnose(
+            diagnostics,
+            warnings,
+            code="DXF_EMPTY_PROXY_GRAPHIC_IGNORED",
+            severity="info",
+            message=(
+                f"Left out {total} DXF entities of an application "
+                f"({len(tally.unshown)} kinds) whose stored picture is empty: a "
+                "program without the application shows nothing for them."
+            ),
+            details={"count": total, "kinds": len(tally.unshown)},
+        )
+    if tally.nongraphic:
+        total = sum(tally.nongraphic.values())
+        kinds = dict(sorted(tally.nongraphic.items()))
+        _import_diagnose(
+            diagnostics,
+            warnings,
+            code="DXF_NONGRAPHIC_ENTITY_IGNORED",
+            severity="info",
+            message=(
+                f"Left out {total} DXF records that put nothing on the drawing "
+                f"({', '.join(kinds)})."
+            ),
+            details={"count": total, "kinds": kinds},
+        )
 
 
 def _records_to_entities(
@@ -1748,6 +2085,8 @@ def _records_to_entities(
     model3d: _model3d.Model3DCollector | None = None,
     model3d_scope: Any = None,
     release_records: bool = False,
+    tally: _ImportTally | None = None,
+    references: _HandleReferences | None = None,
 ) -> list[dict[str, Any]]:
     """Convert entity records to IR entities.
 
@@ -1759,6 +2098,11 @@ def _records_to_entities(
     With ``release_records`` the records are used up: each is replaced by an empty
     one once converted (the loop only looks ahead), and the list is emptied at the
     end, so the pairs of a large drawing are let go while its entities are built.
+
+    A record of a kind the reader does not convert is counted in ``tally``: with
+    the entities that are left out, or with the records that put nothing on a
+    drawing. The caller reports the counts once for the file. Without a tally
+    each such record gives a warning.
     """
     from cad2d_ir.schema import IRValidationError, validate_entity
 
@@ -1778,8 +2122,9 @@ def _records_to_entities(
         kind, pairs = records[record_index]
         consumed = 1
         entity: dict[str, Any] | None = None
-        # A record that is drawn as several entities (TOLERANCE).
+        # A record that is drawn as several entities (TOLERANCE, MULTILEADER).
         exploded: list[dict[str, Any]] = []
+        multileader_notes: Counter[str] = Counter()
 
         # Compound records (POLYLINE/VERTEX/SEQEND, INSERT/ATTRIB/SEQEND) consume
         # their trailing records even when the head record turns out malformed.
@@ -1811,7 +2156,16 @@ def _records_to_entities(
         if kind not in _CONVERTIBLE_DXF_KINDS:
             if model3d is not None:
                 _collect_dxf_model3d_unconverted(model3d, model3d_scope, kind, pairs)
-            _warn(warnings, f"[{context}] Unsupported DXF entity skipped: {kind}")
+            if tally is None:
+                _warn(warnings, f"[{context}] Unsupported DXF entity skipped: {kind}")
+            elif kind in _NONGRAPHIC_DXF_KINDS:
+                tally.nongraphic[kind] += 1
+            elif kind not in SELF_DRAWN_ENTITY_KINDS and _stores_an_empty_picture(
+                pairs
+            ):
+                tally.unshown[source_kind_name(kind)] += 1
+            else:
+                tally.unsupported[source_kind_name(kind)] += 1
             record_index += consumed
             continue
 
@@ -1942,6 +2296,15 @@ def _records_to_entities(
                         source_kind="TOLERANCE",
                         action="exploded",
                     )
+            elif kind in {"MULTILEADER", "MLEADER"}:
+                exploded, multileader_notes = _multileader_from_pairs(
+                    pairs, serial, references=references
+                )
+                for part in exploded:
+                    part["source"]["kind"] = "MULTILEADER"
+                    validate_entity(part, f"{context}.{kind}")
+            elif kind == "ACAD_TABLE":
+                entity = _table_from_pairs(pairs, serial, references)
             if entity is not None:
                 entity.setdefault("source", {"format": "dxf"})["kind"] = kind
                 if projection is not None:
@@ -1989,6 +2352,18 @@ def _records_to_entities(
             record_index += consumed
             continue
 
+        if tally is not None:
+            if kind in {"MULTILEADER", "MLEADER"}:
+                if exploded:
+                    tally.multileaders += 1
+                    tally.multileader_notes.update(multileader_notes)
+                else:
+                    tally.unsupported["MULTILEADER"] += 1
+            elif kind == "ACAD_TABLE":
+                if entity is None:
+                    tally.unsupported[kind] += 1
+                else:
+                    tally.tables += 1
         if entity is not None:
             exploded = [entity]
         for produced in exploded:
@@ -2576,6 +2951,122 @@ def _tolerance_from_pairs(
         gap=gap,
         common=common,
     )
+
+
+def is_empty_proxy_graphic(data: bytes | None) -> bool:
+    """Whether a stored picture (proxy graphic) is there and holds no item."""
+    return data is not None and len(data) <= _EMPTY_PROXY_GRAPHIC_SIZE
+
+
+def _stores_an_empty_picture(pairs: list[DXFPair]) -> bool:
+    """Whether the record of an entity carries a proxy graphic with nothing in it.
+
+    The size of the proxy graphic is in the common entity data (group 92, or
+    160 since R2010), and for a proxy entity in its own data.
+    """
+    part: str | None = None
+    for code, value in pairs:
+        if code == 100:
+            part = value.strip()
+        elif code in (92, 160) and part in ("AcDbEntity", "AcDbProxyEntity"):
+            try:
+                return int(value) == _EMPTY_PROXY_GRAPHIC_SIZE
+            except ValueError:
+                return False
+    return False
+
+
+def _multileader_from_pairs(
+    pairs: list[DXFPair],
+    idx: int,
+    *,
+    references: _HandleReferences | None,
+) -> tuple[list[dict[str, Any]], Counter[str]]:
+    """Multileader as its leader lines, arrowheads and label, with what was
+    left out or estimated.
+
+    No entity for a multileader that cannot be drawn (a tolerance label, a
+    block label whose block is not in the file, numbers that are not finite).
+    """
+    own = next(
+        (
+            index
+            for index, (code, value) in enumerate(pairs)
+            if (code == 100 and value.strip() == "AcDbMLeader") or code == 300
+        ),
+        len(pairs),
+    )
+    common = _common_from_pairs(pairs[:own], idx)
+    if references is None:
+        references = _HandleReferences([], [])
+    parts = explode_multileader(
+        dxf_multileader_row(pairs),
+        common=common,
+        lookup=references.lookup,
+        metadata_key="dxf",
+    )
+    notes: Counter[str] = Counter()
+    if not parts.entities:
+        return [], notes
+    if parts.label is not None and parts.attributes:
+        attached = attach_multileader_attributes(
+            parts.label, parts.attributes, references.attribute_definition
+        )
+        if attached < len(parts.attributes):
+            notes["attributes_without_definition"] = len(parts.attributes) - attached
+    if parts.estimated:
+        notes["estimated_extents"] = parts.estimated
+    if parts.background_mask:
+        notes["background_masks"] = 1
+    if parts.spline:
+        notes["spline_leaders"] = 1
+    if parts.unresolved_arrow:
+        notes["unknown_arrowheads"] = 1
+    if parts.projected:
+        notes["projected"] = 1
+    return parts.entities, notes
+
+
+def _table_from_pairs(
+    pairs: list[DXFPair], idx: int, references: _HandleReferences | None
+) -> dict[str, Any] | None:
+    """A table as the reference to the block that holds what it draws.
+
+    An ``ACAD_TABLE`` record begins as an ``INSERT`` does: its block is the
+    anonymous ``*T`` block with the lines and the texts of the cells. ``None``
+    for a table whose block is not in the file, and for one whose placement
+    holds a number that is not finite.
+    """
+    start = next(
+        (
+            index
+            for index, (code, value) in enumerate(pairs)
+            if code == 100 and value.strip() == "AcDbBlockReference"
+        ),
+        None,
+    )
+    if start is None:
+        return None
+    end = next(
+        (index for index in range(start + 1, len(pairs)) if pairs[index][0] == 100),
+        len(pairs),
+    )
+    reference = pairs[start + 1 : end]
+    block = references.block(_first_string(reference, 2)) if references else None
+    if block is None:
+        return None
+    # The common entity data, then the placement of the block.
+    entity = _insert_from_pairs([*pairs[:start], *reference], idx, None)
+    scale = entity.get("scale", 1.0)
+    placement = [
+        *entity["insert"],
+        entity.get("rotation", 0.0),
+        *(scale if isinstance(scale, list) else [scale]),
+    ]
+    if not all(math.isfinite(value) for value in placement):
+        return None
+    entity["block"] = block
+    return entity
 
 
 def _make_entity_id_unique(entity: dict[str, Any], used_ids: set[str]) -> None:

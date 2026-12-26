@@ -17,7 +17,7 @@ wheels = [
 
 [[package]]
 name = "cad2d-ir"
-version = "0.24.2"
+version = "0.25.0"
 source = { editable = "." }
 dependencies = [
     { name = "cad2d-ir-native" },
@@ -101,8 +101,8 @@ dev = [
 requires-dist = [
     { name = "cad2d-ir-native", directory = "native" },
     { name = "edrawings-kit", marker = "extra == 'edrawings'", specifier = ">=0.2,<0.3" },
-    { name = "ezdgn", marker = "extra == 'all'", specifier = ">=0.3,<0.4" },
-    { name = "ezdgn", marker = "extra == 'dgn'", specifier = ">=0.3,<0.4" },
+    { name = "ezdgn", marker = "extra == 'all'", specifier = ">=0.4,<0.5" },
+    { name = "ezdgn", marker = "extra == 'dgn'", specifier = ">=0.4,<0.5" },
     { name = "ezdracad", marker = "extra == 'dracad'", specifier = ">=0.1.0a5,<0.2" },
     { name = "ezdwf", marker = "extra == 'all'", specifier = ">=0.0.11,<0.1" },
     { name = "ezdwf", marker = "extra == 'dwf'", specifier = ">=0.0.11,<0.1" },
@@ -325,14 +325,14 @@ wheels = [
 
 [[package]]
 name = "ezdgn"
-version = "0.3.0"
+version = "0.4.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/ad/75/dafe3191200e02ac0227ae4499871f1dcf0b8ed761cd6ef13acb2324d898/ezdgn-0.3.0.tar.gz", hash = "sha256:c6e4d5a061ac11393a625f2d817d5da8cba8df62d380af23939daa29f6311ec2", size = 164430, upload-time = "2026-10-19T13:09:07.085Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/8a/d6/3fafb660396649d72ba209bdd5c74e08902ca4a583aa24e2b23a233ef32c/ezdgn-0.4.0.tar.gz", hash = "sha256:9b5c3f5193515121768054c417c3510361f36989115081e0f25cd1d185dc49d3", size = 266265, upload-time = "2026-12-26T06:30:21.954Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/33/79/99dbe6ee4654055000ea01ac5a3f931e6848b917769388bd78176343763f/ezdgn-0.3.0-cp310-abi3-macosx_10_12_x86_64.macosx_11_0_arm64.macosx_10_12_universal2.whl", hash = "sha256:b1d16dab1c965babf2b0455df31ae30466c78b87e1709cc4d723f6c2a8ea5c0c", size = 1038257, upload-time = "2026-10-19T13:09:00.137Z" },
-    { url = "https://files.pythonhosted.org/packages/ef/98/e676eae5c7925e63d95c66c3e257ba774c1afba6bf493877cee3f8bff250/ezdgn-0.3.0-cp310-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:b7722ae8b4d5ac14adb6040b75ebd899624e66d8b93e20cbe889625251c285c4", size = 590287, upload-time = "2026-10-19T13:09:01.952Z" },
-    { url = "https://files.pythonhosted.org/packages/80/62/d5e60890cc82b5e0abcf8e6f1ba24d89d0f10e3bbe6732c01f4f1b97ba7d/ezdgn-0.3.0-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:eb46441430a53a19f1350926fa39a4a331ac5cfea480ea636e8d6cd91c35e3c0", size = 604074, upload-time = "2026-10-19T13:09:03.74Z" },
-    { url = "https://files.pythonhosted.org/packages/1c/bf/8548ee622cb3bfca5d36ea7e6257d6de95fabbb4391ddf090cab02250311/ezdgn-0.3.0-cp310-abi3-win_amd64.whl", hash = "sha256:8a7e439cc2adc9dfb81036deab7fed8c0ab9a5e390a3142d4a72c070b2869579", size = 448271, upload-time = "2026-10-19T13:09:05.585Z" },
+    { url = "https://files.pythonhosted.org/packages/8e/99/6cf5e694665b6493f6946797d6e2b1fbd71dfe764f51078ad998642e9bb8/ezdgn-0.4.0-cp310-abi3-macosx_10_12_universal2.macosx_10_12_x86_64.macosx_11_0_arm64.whl", hash = "sha256:dd3ab6a2e721821829d0454ebbc009abc94265f0f64015d42db5997dc526aeb6", size = 1174066, upload-time = "2026-12-26T06:30:16.512Z" },
+    { url = "https://files.pythonhosted.org/packages/af/20/b92f5326feda4b3db59ad254909ff45f077ca783973b7c079fe6a00b7827/ezdgn-0.4.0-cp310-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:c72dcf693f1f46e103e217e954280457942f840b1c2549c0aa8b9dc0ff2127a3", size = 669012, upload-time = "2026-12-26T06:30:17.945Z" },
+    { url = "https://files.pythonhosted.org/packages/64/82/694a4445851a615dd9fd97b2265b5ec1aff9a37f59dba3babe65f1740805/ezdgn-0.4.0-cp310-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:78cd9ac376b3a861f3fc7376eb6ac640ce0721b3a02d80a84a475c83027f0177", size = 682215, upload-time = "2026-12-26T06:30:19.289Z" },
+    { url = "https://files.pythonhosted.org/packages/1b/d3/04b3dce426c2f18b73f05350c071e74185471c74dc69d04a0e86664810f2/ezdgn-0.4.0-cp310-abi3-win_amd64.whl", hash = "sha256:f95f84b8f1ffa3c1f0edf0b614d125fdbbc836e2e829097196c3525c70a4e211", size = 522753, upload-time = "2026-12-26T06:30:20.649Z" },
 ]
 
 [[package]]

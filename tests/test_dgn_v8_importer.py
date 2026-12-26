@@ -285,8 +285,10 @@ def test_v8_native_entities_map_to_ir() -> None:
     assert statistics["source_models"] == 1
     assert statistics["converted_entities"] == 7
     assert statistics["converted_blocks"] == 1
+    # The element of type 36 is a multi-line; the reader reports the kind
+    # DIMENSION for it and it is counted under the name of its type.
     assert statistics["skipped_entity_counts"] == {
-        "DIMENSION": 1,
+        "MULTILINE": 1,
         "SHARED_CELL_INSTANCE": 1,
     }
     assert statistics["text_encodings"] == ["utf-8"]
@@ -419,7 +421,7 @@ def test_v8_unknown_graphic_elements_are_counted_as_skipped() -> None:
     unknown = _element("UNKNOWN", 2, 106, index=1)
     result = dgn_v8_document_to_ir(_document(_Model((line,), unknown=(unknown,))))
 
-    assert result.statistics["skipped_entity_counts"] == {"TYPE_106": 1}
+    assert result.statistics["skipped_entity_counts"] == {"EXTENDED_ELEMENT": 1}
 
 
 def test_v8_summary_counts_each_undrawn_element_once() -> None:
@@ -481,8 +483,149 @@ def test_v8_summary_counts_each_undrawn_element_once() -> None:
         for diagnostic in result.diagnostics
         if diagnostic.code == "DGN_UNSUPPORTED_ENTITY"
     }
-    assert summary == {"TYPE_33": 1, "TYPE_87": 1}
+    assert summary == {"DIMENSION": 1, "RASTER": 1}
     assert result.statistics["skipped_entity_counts"] == summary
+
+
+class _ModelWithFlags(_Model):
+    """A model whose elements carry the flags ezdgn 0.4 reports."""
+
+    def is_effectively_invisible(self, element: Any) -> bool:
+        while not getattr(element, "is_invisible", False):
+            index = element.parent_index
+            if index is None:
+                return False
+            element = self.elements[index]
+        return True
+
+
+def _flagged(element: Any, *, invisible: bool = False, deleted: bool = False) -> Any:
+    element.is_invisible = invisible
+    element.is_deleted = deleted
+    return element
+
+
+def test_v8_elements_the_drawing_does_not_display_are_left_out() -> None:
+    shown = _flagged(
+        _element("LINE", 1, 3, index=0, vertices=(_point(0.0, 0.0), _point(1.0, 0.0)))
+    )
+    invisible = _flagged(
+        _element("LINE", 2, 3, index=1, vertices=(_point(0.0, 1.0), _point(1.0, 1.0))),
+        invisible=True,
+    )
+    # A chain that is invisible hides the line inside it.
+    hidden_chain = _flagged(_element("COMPLEX_CHAIN", 3, 12, index=2), invisible=True)
+    line_in_chain = _flagged(
+        _element(
+            "LINE",
+            4,
+            3,
+            index=3,
+            parent_index=2,
+            vertices=(_point(0.0, 2.0), _point(1.0, 2.0)),
+        )
+    )
+    deleted = _flagged(
+        _element("LINE", 5, 3, index=4, vertices=(_point(0.0, 3.0), _point(1.0, 3.0))),
+        deleted=True,
+    )
+    invisible_dimension = _flagged(_element("UNKNOWN", 6, 33, index=5), invisible=True)
+    deleted_dimension = _flagged(_element("UNKNOWN", 7, 33, index=6), deleted=True)
+    shown_dimension = _flagged(_element("UNKNOWN", 8, 33, index=7))
+    model = _ModelWithFlags(
+        (shown, invisible, hidden_chain, deleted),
+        children={3: (line_in_chain,)},
+        extra=(line_in_chain,),
+        unknown=(invisible_dimension, deleted_dimension, shown_dimension),
+    )
+    model.elements = (
+        shown,
+        invisible,
+        hidden_chain,
+        line_in_chain,
+        deleted,
+        invisible_dimension,
+        deleted_dimension,
+        shown_dimension,
+    )
+
+    result = dgn_v8_document_to_ir(_document(model))
+
+    assert [entity["kind"] for entity in result.document["entities"]] == ["LINE"]
+    hidden = next(
+        d for d in result.diagnostics if d.code == "DGN_HIDDEN_ELEMENTS_SKIPPED"
+    )
+    assert (hidden.severity, hidden.action, hidden.source_kind) == (
+        "info",
+        "skipped",
+        None,
+    )
+    assert hidden.details == {
+        "count": 3,
+        "kinds": {"COMPLEX_CHAIN": 1, "DIMENSION": 1, "LINE": 1},
+    }
+    # Only the dimension the drawing displays is a skipped element.
+    assert result.statistics["skipped_entity_counts"] == {"DIMENSION": 1}
+    assert result.statistics["hidden_elements"] == 3
+    assert result.statistics["deleted_elements"] == 2
+
+
+def test_v8_tags_are_counted_only_when_microstation_draws_them() -> None:
+    cell = _flagged(
+        _element(
+            "CELL",
+            10,
+            2,
+            index=0,
+            origin=_point(0.0, 0.0),
+            transform=(1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
+        )
+    )
+    tag_in_cell = _flagged(
+        _element("TAG", 11, 37, index=1, parent_index=0, value_type=3, value=7)
+    )
+    text_tag = _flagged(_element("TAG", 12, 37, index=2, value_type=1, value="A"))
+    binary_tag = _flagged(_element("TAG", 13, 37, index=3, value_type=5, value=None))
+    hidden_tag = _flagged(
+        _element("TAG", 14, 37, index=4, value_type=1, value="B"), invisible=True
+    )
+    # A tag the reader keeps raw (stored as 3D) is counted under the same name,
+    # unless its bytes say that its value is binary.
+    raw_tag = _flagged(_element("UNKNOWN", 15, 37, index=5))
+    raw_tag.raw.primary_bytes = bytes(0xD2) + (1).to_bytes(2, "little") + bytes(8)
+    raw_binary_tag = _flagged(_element("UNKNOWN", 16, 37, index=6))
+    raw_binary_tag.raw.primary_bytes = (
+        bytes(0xD2) + (5).to_bytes(2, "little") + bytes(8)
+    )
+    model = _ModelWithFlags(
+        (cell,),
+        children={10: (tag_in_cell,)},
+        extra=(tag_in_cell, text_tag, binary_tag, hidden_tag),
+        unknown=(raw_tag, raw_binary_tag),
+    )
+    model.elements = (
+        cell,
+        tag_in_cell,
+        text_tag,
+        binary_tag,
+        hidden_tag,
+        raw_tag,
+        raw_binary_tag,
+    )
+
+    result = dgn_v8_document_to_ir(_document(model))
+
+    summary = {
+        diagnostic.source_kind: diagnostic.details["count"]
+        for diagnostic in result.diagnostics
+        if diagnostic.code == "DGN_UNSUPPORTED_ENTITY"
+    }
+    assert summary == {"TAG": 3}
+    assert result.statistics["skipped_entity_counts"] == {"TAG": 3}
+    hidden = next(
+        d for d in result.diagnostics if d.code == "DGN_HIDDEN_ELEMENTS_SKIPPED"
+    )
+    assert hidden.details == {"count": 1, "kinds": {"TAG": 1}}
 
 
 def test_v8_document_without_models_is_rejected() -> None:
@@ -520,7 +663,7 @@ def test_v8_real_fixture_converts_end_to_end() -> None:
 
     statistics = result.statistics
     assert statistics["source_models"] == 1
-    assert statistics["skipped_entity_counts"].get("DIMENSION") == 1
+    assert statistics["skipped_entity_counts"].get("MULTILINE") == 1
 
 
 def test_v7_real_fixture_still_routes_through_open_document() -> None:

@@ -5,13 +5,20 @@ from __future__ import annotations
 import hashlib
 import math
 import re
+from itertools import chain
 from collections import Counter
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from cad2d_ir.codecs.dxf import INSUNITS_TO_IR_UNITS, text_alignment_from_dxf
+from cad2d_ir.codecs.dxf import (
+    INSUNITS_TO_IR_UNITS,
+    SELF_DRAWN_ENTITY_KINDS,
+    is_empty_proxy_graphic,
+    text_alignment_from_dxf,
+)
+from cad2d_ir.diagnostics import source_kind_name
 from cad2d_ir.importers.base import (
     ImportDiagnostic,
     ImporterError,
@@ -43,6 +50,11 @@ from cad2d_ir.model3d import (
     solid_triangles,
     spline_points,
 )
+from cad2d_ir.multileader import (
+    MultiLeaderLookup,
+    attach_multileader_attributes,
+    explode_multileader,
+)
 from cad2d_ir.schema import validate_ir
 from cad2d_ir.tolerance import explode_tolerance
 
@@ -50,6 +62,70 @@ _EPSILON = 1.0e-12
 _DEFAULT_LAYER = "0"
 # "*D12", "*U3", "*T": blocks that the application numbers when it loads a drawing.
 _ANONYMOUS_BLOCK_NAME = re.compile(r"^(\*[A-Za-z])\d*$")
+
+# Records that put nothing on a drawing: a light and a camera are aids for
+# rendering a 3D view (a program shows them as a glyph on the screen and does
+# not plot them), and a long transaction is the bookkeeping of editing a
+# reference in place. A viewport shows nothing either when it is known not to
+# be on a paper-space sheet (``_is_off_sheet``) or has no window.
+_NONGRAPHIC_KINDS = frozenset({"CAMERA", "LIGHT", "LONG_TRANSACTION"})
+# Object types that belong to another entity (the vertices of a polyline, the
+# ends of a block and of a sequence): the file counts them as entities, the
+# reader gives them with their owner.
+_STRUCTURAL_TYPES = frozenset(
+    {
+        "BLOCK",
+        "ENDBLK",
+        "SEQEND",
+        "VERTEX_2D",
+        "VERTEX_3D",
+        "VERTEX_MESH",
+        "VERTEX_PFACE",
+        "VERTEX_PFACE_FACE",
+    }
+)
+# The file has one object type for each kind of dimension.
+_DIMENSION_TYPES = frozenset(
+    {
+        "DIM_ALIGNED",
+        "DIM_ANG2LN",
+        "DIM_ANG3PT",
+        "DIM_DIAMETER",
+        "DIM_LINEAR",
+        "DIM_ORDINATE",
+        "DIM_RADIUS",
+    }
+)
+# The entity kinds this importer converts (``_convert_entity``).
+_CONVERTED_KINDS = frozenset(
+    {
+        "3DFACE",
+        "ARC",
+        "ATTDEF",
+        "ATTRIB",
+        "CIRCLE",
+        "DIMENSION",
+        "ELLIPSE",
+        "HATCH",
+        "IMAGE",
+        "INSERT",
+        "LEADER",
+        "LINE",
+        "LWPOLYLINE",
+        "MINSERT",
+        "MLINE",
+        "MTEXT",
+        "MULTILEADER",
+        "POINT",
+        "POLYLINE_2D",
+        "POLYLINE_3D",
+        "SOLID",
+        "SPLINE",
+        "TEXT",
+        "TOLERANCE",
+        "TRACE",
+    }
+)
 
 _DIMENSION_KINDS = {
     "LINEAR": "LINEAR",
@@ -71,10 +147,19 @@ class _ConversionContext:
     layers: dict[str, dict[str, Any]]
     linetypes: dict[str, dict[str, Any]] = field(default_factory=dict)
     text_style_names: dict[int, str] = field(default_factory=dict)
+    # Width factor of the text styles that have one other than 1.
+    text_style_width_factors: dict[int, float] = field(default_factory=dict)
     default_text_style: str = "STANDARD"
     diagnostics: list[ImportDiagnostic] = field(default_factory=list)
     converted_counts: Counter[str] = field(default_factory=Counter)
     skipped_counts: Counter[str] = field(default_factory=Counter)
+    # Records that put nothing on the drawing, by kind.
+    nongraphic_counts: Counter[str] = field(default_factory=Counter)
+    # Entities of a kind the reader converts that the file holds more of than
+    # the reader was given, by kind.
+    unread_counts: Counter[str] = field(default_factory=Counter)
+    # Entities of an application whose stored picture is empty, by kind.
+    unshown_counts: Counter[str] = field(default_factory=Counter)
     approximation_counts: Counter[str] = field(default_factory=Counter)
     projected_counts: Counter[str] = field(default_factory=Counter)
     projected_handles: set[int] = field(default_factory=set)
@@ -84,6 +169,25 @@ class _ConversionContext:
     hidden_attributes: int = 0
     attached_attributes: int = 0
     linked_images: int = 0
+    # Multileaders drawn as their parts, and what was left out or estimated
+    # (see ``_append_summary_diagnostics``).
+    multileaders: int = 0
+    multileader_notes: Counter[str] = field(default_factory=Counter)
+    # Names of the linetypes and of the block headers by handle: a multileader
+    # names its linetype, its arrowhead and the block of its label by handle.
+    linetype_names: dict[int, str] = field(default_factory=dict)
+    block_header_names: dict[int, str] = field(default_factory=dict)
+    # INSERTs made for multileaders with the handle of their block header: they
+    # get the IR name of the block once the blocks are built.
+    multileader_inserts: list[tuple[dict[str, Any], int]] = field(default_factory=list)
+    # Tables drawn through the block that holds their lines and texts.
+    tables: int = 0
+    # Block labels of multileaders with the attribute values they show, and
+    # the attribute definitions of the drawing by handle.
+    multileader_labels: list[tuple[dict[str, Any], list[dict[str, Any]]]] = field(
+        default_factory=list
+    )
+    attribute_definitions: dict[int, Mapping[str, Any]] = field(default_factory=dict)
     inserts_by_handle: dict[int, dict[str, Any]] = field(default_factory=dict)
     # Layer handle -> its text in metadata.dwg: one string per layer, not per entity
     layer_handle_texts: dict[int, str] = field(default_factory=dict)
@@ -154,6 +258,11 @@ def convert_dwg_file_to_ir(
             layer_linetypes_by_handle=layer_linetypes,
             layer_states_by_handle=_read_dwg_layer_states(raw, decode_path),
             text_styles_by_handle=_read_dwg_text_styles(raw, decode_path),
+            entity_type_counts=_read_dwg_entity_type_counts(raw, decode_path),
+            table_references=_read_dwg_table_references(raw, decode_path),
+            empty_proxy_graphic_counts=lambda type_names: (
+                _count_dwg_empty_proxy_graphics(raw, decode_path, type_names)
+            ),
             options=options,
         )
     finally:
@@ -213,6 +322,124 @@ def _resolve_header_units(
             "units_status": "unsupported INSUNITS code",
         }
     return units, {"insunits": code}
+
+
+def _read_dwg_entity_type_counts(raw: Any, decode_path: str) -> dict[str, int]:
+    """How many entities of each object type the file holds.
+
+    The type of an entity of an application (a custom class) is the name of
+    its class. Empty when ``ezdwg`` does not list the object headers or cannot
+    read them: nothing is known then about what the reader was not given.
+    """
+    list_headers = getattr(raw, "list_object_headers_with_type", None)
+    if not callable(list_headers):
+        return {}
+    counts: Counter[str] = Counter()
+    try:
+        for row in list_headers(decode_path):
+            if row[5] == "E":
+                counts[str(row[4])] += 1
+    except Exception:
+        return {}
+    return dict(counts)
+
+
+@dataclass(frozen=True, slots=True)
+class _TableReference:
+    """An ACAD_TABLE as an entity: the reference to the block it draws."""
+
+    handle: int
+    dxf: Mapping[str, Any]
+    dxftype: str = "ACAD_TABLE"
+
+
+def _read_dwg_table_references(raw: Any, decode_path: str) -> list[_TableReference]:
+    """The tables of the file as references to their blocks.
+
+    ``ezdwg`` 0.24 gives where a table is placed and the anonymous block that
+    holds its lines and cell texts (the table record begins as an INSERT does);
+    it does not hand the table over as an entity. Empty with an older
+    ``ezdwg``.
+    """
+    read_placements = getattr(raw, "decode_table_placements", None)
+    if not callable(read_placements):
+        return []
+    try:
+        placements = list(read_placements(decode_path))
+    except Exception:
+        return []
+    if not placements:
+        return []
+
+    def rows_by_handle(name: str) -> dict[int, Any]:
+        read = getattr(raw, name, None)
+        if not callable(read):
+            return {}
+        try:
+            return {int(row[0]): row for row in read(decode_path)}
+        except Exception:
+            return {}
+
+    # (handle, layer, linetype flags, linetype, linetype scale) and
+    # (handle, lineweight, invisible) of every entity.
+    layers = rows_by_handle("decode_entity_linetypes")
+    weights = rows_by_handle("decode_entity_lineweights")
+    tables: list[_TableReference] = []
+    for row in placements:
+        try:
+            handle, insert, scale, rotation, extrusion, block_handle = row[:6]
+            dxf: dict[str, Any] = {
+                "insert": (float(insert[0]), float(insert[1]), float(insert[2])),
+                "xscale": float(scale[0]),
+                "yscale": float(scale[1]),
+                "zscale": float(scale[2]),
+                "rotation": math.degrees(float(rotation)),
+                "extrusion": (
+                    float(extrusion[0]),
+                    float(extrusion[1]),
+                    float(extrusion[2]),
+                ),
+                "block_handle": int(block_handle),
+            }
+            handle = int(handle)
+        except (TypeError, ValueError, IndexError):
+            continue
+        layer = layers.get(handle)
+        if layer is not None:
+            dxf["layer_handle"] = layer[1]
+        weight = weights.get(handle)
+        if weight is not None:
+            dxf["lineweight"], dxf["invisible"] = weight[1], weight[2]
+        tables.append(_TableReference(handle, dxf))
+    return tables
+
+
+def _count_dwg_empty_proxy_graphics(
+    raw: Any, decode_path: str, type_names: Collection[str]
+) -> dict[str, int]:
+    """How many entities of the given object types store an empty picture.
+
+    Empty when ``ezdwg`` does not read proxy graphics (before 0.24) or cannot
+    read them here: nothing is known then about the pictures.
+    """
+    list_headers = getattr(raw, "list_object_headers_with_type", None)
+    read_graphics = getattr(raw, "decode_entity_proxy_graphics", None)
+    if not callable(list_headers) or not callable(read_graphics):
+        return {}
+    wanted = {str(name).strip().upper() for name in type_names}
+    counts: Counter[str] = Counter()
+    try:
+        type_of = {
+            int(row[0]): str(row[4]).strip().upper()
+            for row in list_headers(decode_path)
+            if row[5] == "E" and str(row[4]).strip().upper() in wanted
+        }
+        for handle, graphic in read_graphics(decode_path, list(type_of)):
+            if is_empty_proxy_graphic(graphic):
+                counts[type_of[int(handle)]] += 1
+    except Exception:
+        return {}
+    return dict(counts)
 
 
 def _read_dwg_linetypes(
@@ -363,6 +590,11 @@ def dwg_document_to_ir(
     layer_linetypes_by_handle: Mapping[int, int] | None = None,
     layer_states_by_handle: Mapping[int, Mapping[str, Any]] | None = None,
     text_styles_by_handle: Mapping[int, tuple[str, Mapping[str, Any]]] | None = None,
+    entity_type_counts: Mapping[str, int] | None = None,
+    empty_proxy_graphic_counts: (
+        Callable[[Collection[str]], Mapping[str, int]] | None
+    ) = None,
+    table_references: Iterable[Any] = (),
     options: ImportOptions | None = None,
 ) -> ImportResult:
     """Convert an ``ezdwg.Document``-compatible object directly to IR.
@@ -375,7 +607,16 @@ def dwg_document_to_ir(
     ``off``, ``locked``, ``plot`` (booleans) and ``lineweight`` (hundredths of a
     millimetre, negative for the default weight). ``text_styles_by_handle`` maps a
     text style handle to its name and its ``font`` and ``big_font``; texts whose
-    style is not in it use ``STANDARD``.
+    style is not in it use ``STANDARD``. ``entity_type_counts`` gives how many
+    entities of each object type the file holds (a custom class by its name):
+    what the document does not hand over of them is reported as left out.
+    ``empty_proxy_graphic_counts`` tells, for object types of applications, how
+    many of their entities store a picture with nothing in it; those are not
+    counted as left out. ``table_references`` are the tables of the drawing,
+    which the document does not hand over: entities of the kind ``ACAD_TABLE``
+    whose ``dxf`` places a block as an ``INSERT`` does (``insert``, ``xscale``,
+    ``yscale``, ``rotation`` in degrees, ``extrusion``) and names it by
+    ``block_handle``.
     """
     import_options = options or ImportOptions()
     layer_names, layers = _build_layers(
@@ -391,9 +632,13 @@ def dwg_document_to_ir(
             layers[layer_name]["linetype"] = linetype_name
     text_styles: dict[str, dict[str, Any]] = {}
     text_style_names: dict[int, str] = {}
+    text_style_width_factors: dict[int, float] = {}
     for style_handle, (style_name, definition) in (text_styles_by_handle or {}).items():
         text_style_names[int(style_handle)] = style_name
         text_styles.setdefault(style_name, dict(definition))
+        style_width_factor = definition.get("width_factor")
+        if isinstance(style_width_factor, (int, float)):
+            text_style_width_factors[int(style_handle)] = float(style_width_factor)
     default_text_style = next(
         (name for name in text_styles if name.upper() == "STANDARD"), "STANDARD"
     )
@@ -404,6 +649,7 @@ def dwg_document_to_ir(
         layers=layers,
         linetypes=linetypes,
         text_style_names=text_style_names,
+        text_style_width_factors=text_style_width_factors,
         default_text_style=default_text_style,
         model3d=(
             Model3DCollector(
@@ -414,12 +660,18 @@ def dwg_document_to_ir(
             else None
         ),
         acis_source=dwg_document,
+        linetype_names=linetype_names,
     )
 
     block_names = {
         int(handle): str(name)
         for handle, name in (block_names_by_handle or {}).items()
         if str(name) and not _is_space_block(str(name))
+    }
+    context.block_header_names = {
+        handle: name
+        for handle, name in block_names.items()
+        if not _is_paperspace_block(name)
     }
     paperspace_handles = {
         int(handle)
@@ -439,7 +691,9 @@ def dwg_document_to_ir(
     source_entity_count = 0
     source_entity_counts: Counter[str] = Counter()
     try:
-        source_iterator = iter(_enumerate_source_entities(dwg_document))
+        source_iterator = iter(
+            chain(_enumerate_source_entities(dwg_document), table_references)
+        )
     except Exception as exc:
         raise ImporterError(f"Failed to enumerate DWG entities: {exc}") from exc
     while True:
@@ -456,6 +710,13 @@ def dwg_document_to_ir(
         owner_handle, in_paperspace = _entity_owner(
             source_entity, paperspace_handles, placement_of
         )
+        if source_kind in _NONGRAPHIC_KINDS or (
+            source_kind == "VIEWPORT"
+            and not in_paperspace
+            and _is_off_sheet(source_entity, owner_handle, block_names, placement_of)
+        ):
+            context.nongraphic_counts[source_kind] += 1
+            continue
         if in_paperspace:
             sheet = paper_sheets.setdefault(owner_handle, _PaperSheet())
             if source_kind == "VIEWPORT":
@@ -471,6 +732,12 @@ def dwg_document_to_ir(
             in_block = owner_handle is not None and owner_handle in block_names
             destination = (
                 block_entities_by_owner[owner_handle] if in_block else entities
+            )
+        if source_kind == "ATTDEF":
+            # The block label of a multileader shows its values where the
+            # attribute definitions of the block are.
+            context.attribute_definitions[_entity_handle(source_entity)] = _dxf(
+                source_entity
             )
         if _is_hidden_attribute(source_entity, in_block):
             context.hidden_attributes += 1
@@ -489,14 +756,25 @@ def dwg_document_to_ir(
         destination.extend(converted)
 
     _attach_attributes(attributes, block_entities_by_owner, entities, context)
+    _attach_multileader_attributes(context)
+    _count_entities_not_given(
+        entity_type_counts or {},
+        source_entity_counts,
+        context,
+        empty_proxy_graphic_counts,
+    )
     blocks, block_name_by_handle = _build_blocks(
         block_names,
         block_entities_by_owner,
         context,
         referenced_names={
             str(insert["block"]) for insert in context.inserts_by_handle.values()
-        },
+        }
+        | {str(insert["block"]) for insert, _handle in context.multileader_inserts},
     )
+    for insert, block_handle in context.multileader_inserts:
+        # Two block headers can share a name; the handle says which one is meant.
+        insert["block"] = block_name_by_handle.get(block_handle, insert["block"])
     layouts = _build_layouts(paper_sheets, _read_dwg_layouts(dwg_document), context)
     layout_scopes = [layout["entities"] for layout in layouts]
     _link_dimension_blocks(entities, blocks, block_name_by_handle, layout_scopes)
@@ -609,9 +887,14 @@ def dwg_document_to_ir(
         "converted_layout_entities": layout_entity_count(document),
         "layouts": len(document.get("layouts", [])),
         "converted_entity_counts": dict(sorted(context.converted_counts.items())),
-        "skipped_entities": sum(context.skipped_counts.values()),
-        "skipped_entity_counts": dict(sorted(context.skipped_counts.items())),
+        "skipped_entities": sum(context.skipped_counts.values())
+        + sum(context.unread_counts.values()),
+        "skipped_entity_counts": dict(
+            sorted((context.skipped_counts + context.unread_counts).items())
+        ),
         "attached_attributes": context.attached_attributes,
+        "exploded_multileaders": context.multileaders,
+        "table_references": context.tables,
         "approximated_entities": sum(context.approximation_counts.values()),
         "projected_entities": len(context.projected_handles),
         "preserved_dimensions": context.preserved_dimensions,
@@ -1159,6 +1442,10 @@ def _convert_entity(
         return [_convert_dimension(dxf, common, handle, kind, context)]
     if kind == "IMAGE":
         return [_convert_image(dxf, common, handle, kind, context)]
+    if kind == "MULTILEADER":
+        return _convert_multileader(dxf, common, handle, kind, context)
+    if kind == "ACAD_TABLE":
+        return _convert_table(dxf, common, handle, kind, context)
     return []
 
 
@@ -1492,6 +1779,124 @@ def _convert_mtext(
         }
     )
     return result
+
+
+def _convert_multileader(
+    dxf: Mapping[str, Any],
+    common: dict[str, Any],
+    handle: int,
+    kind: str,
+    context: _ConversionContext,
+) -> list[dict[str, Any]]:
+    """Multileader (``ezdwg`` >= 0.24) as its leader lines, arrowheads and label.
+
+    No entity for a multileader that cannot be drawn (a tolerance label, a
+    block label whose block is not known, numbers that are not finite): it is
+    counted with the unsupported entities.
+    """
+    try:
+        parts = explode_multileader(
+            dxf,
+            common=common,
+            lookup=MultiLeaderLookup(
+                text_style=context.text_style,
+                block_name=context.block_header_names.get,
+                linetype=context.linetype_names.get,
+                text_width_factor=context.text_style_width_factors.get,
+            ),
+            metadata_key="dwg",
+            plain_text=True,
+        )
+    except IndexError as exc:
+        raise ValueError(f"incomplete multileader data: {exc}") from exc
+    if not parts.entities:
+        return []
+    context.multileaders += 1
+    if parts.projected:
+        _mark_projected(handle, kind, context)
+    if parts.estimated:
+        context.multileader_notes["estimated_extents"] += parts.estimated
+    if parts.background_mask:
+        context.multileader_notes["background_masks"] += 1
+    if parts.spline:
+        context.multileader_notes["spline_leaders"] += 1
+    if parts.unresolved_arrow:
+        context.multileader_notes["unknown_arrowheads"] += 1
+    for entity in parts.entities:
+        if entity["kind"] != "INSERT":
+            continue
+        block_handle = (
+            _optional_int(_mapping(dxf["context"], "context")["block"]["block_handle"])
+            if entity is parts.label
+            else _optional_int(dxf.get("arrow_handle"))
+        )
+        if block_handle is not None:
+            context.multileader_inserts.append((entity, block_handle))
+    if parts.label is not None and parts.attributes:
+        context.multileader_labels.append((parts.label, parts.attributes))
+    return parts.entities
+
+
+def _convert_table(
+    dxf: Mapping[str, Any],
+    common: dict[str, Any],
+    handle: int,
+    kind: str,
+    context: _ConversionContext,
+) -> list[dict[str, Any]]:
+    """A table as the reference to the block that holds what it draws.
+
+    No entity (the table is counted as unsupported) when the block is not in
+    the drawing, the table does not lie in the XY plane, or its placement
+    holds a number that is not finite.
+    """
+    block_handle = _optional_int(dxf.get("block_handle"))
+    name = context.block_header_names.get(block_handle) if block_handle else None
+    extrusion = dxf.get("extrusion") or (0.0, 0.0, 1.0)
+    if (
+        name is None
+        or abs(float(extrusion[0])) > 1e-9
+        or abs(float(extrusion[1])) > 1e-9
+        or float(extrusion[2]) <= 0.0
+    ):
+        return []
+    placement = (
+        *(dxf.get("insert") or (None,)),
+        dxf.get("xscale", 1.0),
+        dxf.get("yscale", 1.0),
+        dxf.get("rotation", 0.0),
+    )
+    if any(_finite_number(value) is None for value in placement):
+        return []
+    entity = _convert_insert({**dxf, "name": name}, common, handle, kind, context)
+    # Named by handle: the block can get another name (see ``_build_blocks``).
+    context.multileader_inserts.append((entity, int(block_handle)))
+    context.tables += 1
+    return [entity]
+
+
+def _attach_multileader_attributes(context: _ConversionContext) -> None:
+    """Give the block labels of the multileaders the texts of their attributes."""
+
+    def definition(definition_handle: int) -> dict[str, Any] | None:
+        dxf = context.attribute_definitions.get(definition_handle)
+        if dxf is None:
+            return None
+        try:
+            fields = _text_fields(dxf, definition_handle, "ATTDEF", context)
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return None
+        fields["tag"] = str(dxf.get("tag") or "")
+        return fields
+
+    for label, attributes in context.multileader_labels:
+        attached = attach_multileader_attributes(label, attributes, definition)
+        context.attached_attributes += attached
+        missing = len(attributes) - attached
+        if missing:
+            context.multileader_notes["attributes_without_definition"] += missing
+    context.multileader_labels.clear()
+    context.attribute_definitions.clear()
 
 
 def _convert_tolerance(
@@ -2070,6 +2475,66 @@ def _append_unresolved_block_diagnostics(
         )
 
 
+def _count_entities_not_given(
+    type_counts: Mapping[str, int],
+    given_counts: Mapping[str, int],
+    context: _ConversionContext,
+    empty_proxy_graphic_counts: Callable[[Collection[str]], Mapping[str, int]] | None,
+) -> None:
+    """Count the entities the file holds and the document did not hand over.
+
+    ``ezdwg`` hands over the entities of the types it reads. A missing entity
+    of a kind this importer converts was in a record that could not be read:
+    it is counted as unread. The others (tables, underlays, entities of an
+    application, ...) are counted as unsupported under their type; a custom
+    class is named by its class. An entity of an application whose stored
+    picture is empty shows nothing in a program without that application and
+    is counted apart. The types that belong to another entity and the ones
+    that put nothing on a drawing are left out.
+    """
+    dimensions = 0
+    counts: Counter[str] = Counter()
+    of_applications: dict[str, int] = {}
+    for raw_type, number in type_counts.items():
+        type_name = str(raw_type).strip().upper()
+        if type_name in _STRUCTURAL_TYPES:
+            continue
+        if type_name in _DIMENSION_TYPES:
+            dimensions += int(number)
+            continue
+        counts[type_name] += int(number)
+    if dimensions:
+        counts["DIMENSION"] += dimensions
+    for type_name, number in sorted(counts.items()):
+        given = int(given_counts.get(type_name, 0))
+        missing = number - given
+        if missing <= 0:
+            continue
+        if type_name in _NONGRAPHIC_KINDS:
+            context.nongraphic_counts[type_name] += missing
+        elif type_name in _CONVERTED_KINDS:
+            context.unread_counts[type_name] += missing
+        elif type_name in SELF_DRAWN_ENTITY_KINDS:
+            context.skipped_counts[source_kind_name(type_name)] += missing
+        else:
+            of_applications[type_name] = missing
+    if not of_applications:
+        return
+    empty: Mapping[str, int] = {}
+    if callable(empty_proxy_graphic_counts):
+        try:
+            empty = empty_proxy_graphic_counts(sorted(of_applications))
+        except Exception:
+            empty = {}
+    for type_name, missing in of_applications.items():
+        kind = source_kind_name(type_name)
+        unshown = max(0, min(missing, int(empty.get(type_name, 0))))
+        if unshown:
+            context.unshown_counts[kind] += unshown
+        if missing > unshown:
+            context.skipped_counts[kind] += missing - unshown
+
+
 def _read_dwg_layouts(dwg_document: Any) -> dict[int, dict[str, Any]]:
     """Paper-space layouts by the handle of their block record.
 
@@ -2251,14 +2716,41 @@ def _convert_viewports(
                 clip_boundary=_handle_text(clip) if clip is not None else None,
             )
         except (KeyError, TypeError, ValueError, IndexError, OverflowError):
-            # A viewport without a usable window (zero size, as minimized or
-            # never regenerated ones have) shows nothing. It is counted with the
-            # unsupported entities, as every viewport was before, in strict mode
-            # too.
-            context.skipped_counts["VIEWPORT"] += 1
+            # In strict mode too: a viewport is no entity of the drawing.
+            if _has_no_window(dxf):
+                # Size zero, as minimized or never regenerated ones have: it
+                # shows nothing.
+                context.nongraphic_counts["VIEWPORT"] += 1
+            else:
+                context.skipped_counts["VIEWPORT"] += 1
             continue
         viewports.append(viewport)
     return viewports
+
+
+def _has_no_window(dxf: Mapping[str, Any]) -> bool:
+    width, height = _finite_number(dxf.get("width")), _finite_number(dxf.get("height"))
+    return width is not None and height is not None and (width <= 0.0 or height <= 0.0)
+
+
+def _is_off_sheet(
+    source_entity: Any,
+    owner_handle: int | None,
+    block_names: Mapping[int, Any],
+    placement_of: Any,
+) -> bool:
+    """Whether an entity that is not in paper space is known to be elsewhere.
+
+    It is in model space when its placement says so, or in a block the drawing
+    names. An ``ezdwg`` that does not tell where an entity is, and an owner
+    that is no known block, leave it open.
+    """
+    placement = _entity_placement(source_entity, placement_of)
+    if placement is None:
+        return False
+    return placement[0] == 2 or (
+        owner_handle is not None and owner_handle in block_names
+    )
 
 
 def _enumerate_source_entities(dwg_document: Any) -> Any:
@@ -2398,12 +2890,56 @@ def _append_summary_diagnostics(context: _ConversionContext) -> None:
                 action="exploded",
             )
         )
-    for source_kind, count in sorted(context.skipped_counts.items()):
-        if count and not any(
-            diagnostic.code == "DWG_ENTITY_CONVERSION_FAILED"
-            and diagnostic.source_kind == source_kind
-            for diagnostic in context.diagnostics
-        ):
+    if context.multileaders:
+        notes = context.multileader_notes
+        message = (
+            f"Drew {context.multileaders} DWG multileaders as their leader lines, "
+            "arrowheads and labels."
+        )
+        if notes["estimated_extents"]:
+            message += (
+                f" The length of {notes['estimated_extents']} lines under a text "
+                "or frames around one is estimated: it depends on the font."
+            )
+        if notes["background_masks"]:
+            message += (
+                f" The background fill behind {notes['background_masks']} texts "
+                "is not drawn."
+            )
+        context.diagnostics.append(
+            ImportDiagnostic(
+                code="DWG_MULTILEADER_AS_LINES",
+                severity="info",
+                message=message,
+                source_kind="MULTILEADER",
+                action="exploded",
+                details={"count": context.multileaders, **dict(sorted(notes.items()))},
+            )
+        )
+    if context.tables:
+        context.diagnostics.append(
+            ImportDiagnostic(
+                code="DWG_TABLE_AS_BLOCK",
+                severity="info",
+                message=(
+                    f"Drew {context.tables} DWG tables as references to the blocks "
+                    "that hold their lines and texts; the cells are not kept as a "
+                    "table."
+                ),
+                source_kind="ACAD_TABLE",
+                action="converted",
+                details={"count": context.tables},
+            )
+        )
+    # An entity whose conversion failed has a diagnostic of its own.
+    failed_counts = Counter(
+        diagnostic.source_kind
+        for diagnostic in context.diagnostics
+        if diagnostic.code == "DWG_ENTITY_CONVERSION_FAILED"
+    )
+    for source_kind, skipped in sorted(context.skipped_counts.items()):
+        count = skipped - failed_counts.get(source_kind, 0)
+        if count > 0:
             context.diagnostics.append(
                 ImportDiagnostic(
                     code="DWG_UNSUPPORTED_ENTITY",
@@ -2414,6 +2950,48 @@ def _append_summary_diagnostics(context: _ConversionContext) -> None:
                     details={"count": count},
                 )
             )
+    for source_kind, count in sorted(context.unread_counts.items()):
+        context.diagnostics.append(
+            ImportDiagnostic(
+                code="DWG_ENTITY_NOT_READ",
+                severity="warning",
+                message=(
+                    f"{count} DWG {source_kind} entities of the file were not read: "
+                    "their records gave no data."
+                ),
+                source_kind=source_kind,
+                action="skipped",
+                details={"count": count},
+            )
+        )
+    if context.unshown_counts:
+        total = sum(context.unshown_counts.values())
+        context.diagnostics.append(
+            ImportDiagnostic(
+                code="DWG_EMPTY_PROXY_GRAPHIC_IGNORED",
+                severity="info",
+                message=(
+                    f"Left out {total} DWG entities of an application "
+                    f"({len(context.unshown_counts)} kinds) whose stored picture is "
+                    "empty: a program without the application shows nothing for them."
+                ),
+                details={"count": total, "kinds": len(context.unshown_counts)},
+            )
+        )
+    if context.nongraphic_counts:
+        total = sum(context.nongraphic_counts.values())
+        kinds = dict(sorted(context.nongraphic_counts.items()))
+        context.diagnostics.append(
+            ImportDiagnostic(
+                code="DWG_NONGRAPHIC_ENTITY_IGNORED",
+                severity="info",
+                message=(
+                    f"Left out {total} DWG records that put nothing on the drawing "
+                    f"({', '.join(kinds)})."
+                ),
+                details={"count": total, "kinds": kinds},
+            )
+        )
     for source_kind, count in sorted(context.approximation_counts.items()):
         context.diagnostics.append(
             ImportDiagnostic(

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -280,6 +281,41 @@ DIAGNOSTIC_CODES: dict[str, DiagnosticCode] = {
     ),
     "DXF_IMPORT_WARNING": DiagnosticCode(
         "warning", None, "DXF import", "Legacy wrapper for a DXF parser warning."
+    ),
+    "DXF_UNSUPPORTED_ENTITY": DiagnosticCode(
+        "warning",
+        "skipped",
+        "DXF import",
+        "Unsupported DXF entities were skipped: one diagnostic per entity kind, "
+        "and `details.count` is their number.",
+    ),
+    "DXF_NONGRAPHIC_ENTITY_IGNORED": DiagnosticCode(
+        "info",
+        None,
+        "DXF import",
+        "Records that put nothing on a drawing were not converted: lights and "
+        "cameras, viewports off a sheet or without a window, and sequence "
+        "records without their entity.",
+    ),
+    "DXF_EMPTY_PROXY_GRAPHIC_IGNORED": DiagnosticCode(
+        "info",
+        None,
+        "DXF import",
+        "Entities of an application whose stored picture (proxy graphic) is "
+        "empty were not converted.",
+    ),
+    "DXF_MULTILEADER_AS_LINES": DiagnosticCode(
+        "info",
+        "exploded",
+        "DXF import",
+        "Multileaders were drawn as their leader lines, arrowheads and labels.",
+    ),
+    "DXF_TABLE_AS_BLOCK": DiagnosticCode(
+        "info",
+        "converted",
+        "DXF import",
+        "Tables were drawn as references to the blocks that hold their lines "
+        "and texts.",
     ),
     "DXF_ENCODING_DETECTED": DiagnosticCode(
         "info", "detected", "DXF import", "The file encoding was selected."
@@ -941,6 +977,41 @@ DIAGNOSTIC_CODES: dict[str, DiagnosticCode] = {
         "Unsupported DWG entities were skipped: one diagnostic per entity kind, "
         "and `details.count` is their number.",
     ),
+    "DWG_ENTITY_NOT_READ": DiagnosticCode(
+        "warning",
+        "skipped",
+        "DWG import",
+        "Entities of a kind the importer converts were in the file and not "
+        "among the entities the DWG reader gave: one diagnostic per kind, and "
+        "`details.count` is their number.",
+    ),
+    "DWG_NONGRAPHIC_ENTITY_IGNORED": DiagnosticCode(
+        "info",
+        None,
+        "DWG import",
+        "Records that put nothing on a drawing were not converted: viewports "
+        "off a sheet or without a window, lights, cameras and long transactions.",
+    ),
+    "DWG_EMPTY_PROXY_GRAPHIC_IGNORED": DiagnosticCode(
+        "info",
+        None,
+        "DWG import",
+        "Entities of an application whose stored picture (proxy graphic) is "
+        "empty were not converted.",
+    ),
+    "DWG_TABLE_AS_BLOCK": DiagnosticCode(
+        "info",
+        "converted",
+        "DWG import",
+        "Tables were drawn as references to the blocks that hold their lines "
+        "and texts.",
+    ),
+    "DWG_MULTILEADER_AS_LINES": DiagnosticCode(
+        "info",
+        "exploded",
+        "DWG import",
+        "Multileaders were drawn as their leader lines, arrowheads and labels.",
+    ),
     "DWG_IMAGE_LINKED": DiagnosticCode(
         "info",
         None,
@@ -1023,6 +1094,21 @@ DIAGNOSTIC_CODES: dict[str, DiagnosticCode] = {
         "DGN import",
         "Unsupported DGN elements were skipped: one diagnostic per element kind, "
         "and `details.count` is their number.",
+    ),
+    "DGN_HIDDEN_ELEMENTS_SKIPPED": DiagnosticCode(
+        "info",
+        "skipped",
+        "DGN import",
+        "V8 elements that the drawing does not display (flagged as invisible, "
+        "or inside such an element) were left out.",
+    ),
+    "DGN_DIMENSION_REBUILT": DiagnosticCode(
+        "warning",
+        "approximated",
+        "DGN import",
+        "Dimension elements were drawn from their stored definition: the file "
+        "holds no picture of a dimension, so its lines, terminators and text are "
+        "laid out by this reader. `details.count` is their number.",
     ),
     "DGN_CURVE_APPROXIMATED": DiagnosticCode(
         "warning", "approximated", "DGN import", "Source geometry was approximated."
@@ -2243,6 +2329,20 @@ DIAGNOSTIC_CODES: dict[str, DiagnosticCode] = {
 }
 
 ALL_CODES: tuple[str, ...] = tuple(sorted(DIAGNOSTIC_CODES))
+
+_NOT_IN_A_KIND_NAME = re.compile(r"[^A-Z0-9_]")
+
+
+def source_kind_name(name: object) -> str:
+    """The name a file gives a kind of entity, as a ``source_kind``.
+
+    A drawing names the kinds of the entities its applications add (the record
+    name of a DXF file, the class of a DWG object). The name comes from the
+    file: it is kept in upper case, a character that is no letter ``A``-``Z``,
+    digit or ``_`` becomes ``_``, and it ends after 48 characters, so that it
+    can be stored and shown as an identifier.
+    """
+    return _NOT_IN_A_KIND_NAME.sub("_", str(name).strip().upper())[:48] or "UNKNOWN"
 
 
 def diagnostic_code_details(code: str) -> dict[str, Any]:

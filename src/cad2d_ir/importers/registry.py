@@ -114,9 +114,18 @@ def import_file(
             str(entity.get("kind", "UNKNOWN")) for entity in document["entities"]
         )
         metadata = document.get("source", {}).get("metadata", {})
-        skipped = sum(
-            diagnostic.code in {"DXF_IMPORT_WARNING", "DXF_ENTITY_CONVERSION_FAILED"}
-            for diagnostic in diagnostics
+        # Entities that were left out, by kind: the unsupported ones (one
+        # diagnostic per kind with their number) and the malformed ones (one
+        # diagnostic each).
+        skipped_counts: Counter[str] = Counter()
+        for diagnostic in diagnostics:
+            kind = str(diagnostic.source_kind or "UNKNOWN")
+            if diagnostic.code == "DXF_UNSUPPORTED_ENTITY":
+                skipped_counts[kind] += int((diagnostic.details or {}).get("count", 1))
+            elif diagnostic.code == "DXF_ENTITY_CONVERSION_FAILED":
+                skipped_counts[kind] += 1
+        skipped = sum(skipped_counts.values()) + sum(
+            diagnostic.code == "DXF_IMPORT_WARNING" for diagnostic in diagnostics
         )
         return ImportResult(
             document=document,
@@ -137,6 +146,7 @@ def import_file(
                 "converted_entities": len(document["entities"]),
                 "converted_entity_counts": dict(sorted(entity_counts.items())),
                 "skipped_entities": skipped,
+                "skipped_entity_counts": dict(sorted(skipped_counts.items())),
             },
         )
 

@@ -16,11 +16,17 @@ from cad2d_ir.importers.base import (
     ImportResult,
 )
 from cad2d_ir.importers.dgn import (
+    _DRAWN_TAG_VALUE_TYPES,
     _UNIT_MAP,
     _convert_ellipse,
     _unique_block_name,
     _utf16_text,
     _without_repeated_closure,
+    element_type_name,
+)
+from cad2d_ir.importers.dgn_dimension import (
+    append_dimension_summary,
+    convert_v8_dimension,
 )
 from cad2d_ir.schema import validate_ir
 
@@ -31,6 +37,10 @@ _UNKNOWN_KINDS = {"UNKNOWN", "UNKNOWN_COMPLEX"}
 # Records that draw nothing by themselves: the pole, boundary, knot and weight
 # records that belong to the B-spline header before them.
 _SUPPORT_ELEMENT_TYPES = frozenset({21, 25, 26, 28})
+_TAG_ELEMENT_TYPE = 37
+_MULTILINE_ELEMENT_TYPE = 36
+# The value type of a V8 tag: a 16-bit word at this byte of its primary bytes.
+_V8_TAG_VALUE_TYPE_OFFSET = 0xD2
 # V8 keeps the V7-compatible justification table (left/center/right columns
 # including the margin variants, by top/center/bottom rows) and appends the
 # descender codes 15..17. The stored V8 text origin is the justification-
@@ -73,6 +83,10 @@ class _V8ConversionContext:
     # that failed). The summary of unsupported elements does not count them a
     # second time.
     reported_counts: Counter[str] = field(default_factory=Counter)
+    # The elements MicroStation does not draw: those that carry the
+    # invisibility flag or lie inside an element that does. They are not
+    # converted and not counted as skipped.
+    hidden_counts: Counter[str] = field(default_factory=Counter)
     shared_cell_counts: Counter[str] = field(default_factory=Counter)
     approximation_counts: Counter[str] = field(default_factory=Counter)
     flattened_counts: Counter[str] = field(default_factory=Counter)
@@ -149,8 +163,10 @@ def dgn_v8_document_to_ir(
 
     entities = _convert_sequence(model.entities, context)
     _collect_unknown_elements(context)
+    _collect_tags(context)
     _apply_level_table(document, context)
     _append_summary_diagnostics(context)
+    append_dimension_summary(context)
 
     unit_name = getattr(metadata_obj, "master_unit", None)
     units = _UNIT_MAP.get(str(unit_name).strip().casefold(), "unknown")
@@ -247,6 +263,10 @@ def dgn_v8_document_to_ir(
         "converted_blocks": len(context.blocks),
         "skipped_entities": sum(skipped_counts.values()),
         "skipped_entity_counts": dict(sorted(skipped_counts.items())),
+        "hidden_elements": sum(context.hidden_counts.values()),
+        "deleted_elements": sum(
+            1 for element in getattr(model, "elements", ()) if _is_deleted(element)
+        ),
         "approximated_entities": sum(context.approximation_counts.values()),
         "flattened_complex_elements": sum(context.flattened_counts.values()),
     }
@@ -272,6 +292,11 @@ def _convert_element_safe(
     element: Any, context: _V8ConversionContext
 ) -> list[dict[str, Any]]:
     source_kind = str(element.kind)
+    if _is_deleted(element):
+        return []
+    if _is_hidden(element, context.model):
+        context.hidden_counts[_reported_kind(element)] += 1
+        return []
     source_id = _source_id(element)
     try:
         return _convert_element(element, context)
@@ -371,6 +396,9 @@ def _convert_element(
     if kind == "BSPLINE_CURVE":
         return [_convert_bspline(element, context)]
 
+    if kind == "DIMENSION":
+        return convert_v8_dimension(element, context, _element_common)
+
     if kind in _COMPLEX_KINDS:
         context.flattened_counts[kind] += 1
         return _convert_sequence(context.model.children(element), context)
@@ -378,6 +406,11 @@ def _convert_element(
     if kind == "TEXT_NODE":
         # A node inside a cell draws nothing itself: its texts are entities of
         # the model (V8Model.entities) and are converted there.
+        return []
+
+    if kind == "TAG":
+        if _is_drawn_tag(element):
+            context.skipped_counts[kind] += 1
         return []
 
     if kind not in _UNKNOWN_KINDS:
@@ -671,17 +704,116 @@ def _collect_unknown_elements(context: _V8ConversionContext) -> None:
 
     Left out: the support records of a B-spline, and the parts of a complex
     element that is not decoded either (its header is the one element that is
-    counted: a raster image is one element, not one per scan line).
+    counted: a raster image is one element, not one per scan line). A deleted
+    element is not part of the drawing, and an element MicroStation does not
+    display is counted as hidden instead. An element is counted under the name
+    of its element type.
     """
     elements = getattr(context.model, "elements", ())
     for element in getattr(context.model, "unknown_elements", ()):
-        element_type = getattr(getattr(element, "raw", None), "element_type", None)
-        if element_type in _SUPPORT_ELEMENT_TYPES:
+        element_type = _element_type(element)
+        if element_type in _SUPPORT_ELEMENT_TYPES or _is_deleted(element):
             continue
         parent = _element_at(elements, getattr(element, "parent_index", None))
         if parent is not None and str(getattr(parent, "kind", "")) in _UNKNOWN_KINDS:
             continue
-        context.skipped_counts[f"TYPE_{element_type or 'UNKNOWN'}"] += 1
+        if _is_hidden(element, context.model):
+            context.hidden_counts[_reported_kind(element)] += 1
+            continue
+        if element_type == _TAG_ELEMENT_TYPE and not _is_drawn_raw_tag(element):
+            continue
+        context.skipped_counts[_reported_kind(element)] += 1
+
+
+def _collect_tags(context: _V8ConversionContext) -> None:
+    """Count the tags of the model that MicroStation draws, once each.
+
+    A tag is not an entity of the model, so it is not converted with them. A
+    tag inside a cell is counted where the cell is converted, and a tag inside
+    a shared-cell definition is drawn only through the instances of that cell.
+    """
+    for element in getattr(context.model, "elements", ()):
+        if str(getattr(element, "kind", "")) != "TAG":
+            continue
+        if getattr(element, "parent_index", None) is not None:
+            continue
+        if _is_deleted(element):
+            continue
+        if _is_hidden(element, context.model):
+            context.hidden_counts["TAG"] += 1
+        elif _is_drawn_tag(element):
+            context.skipped_counts["TAG"] += 1
+
+
+def _is_drawn_tag(element: Any) -> bool:
+    """Whether a tag holds a value MicroStation draws as a text.
+
+    A tag with a binary value is data an application keeps on an element; it
+    is never drawn.
+    """
+    value_type = getattr(getattr(element, "data", None), "value_type", None)
+    return value_type in _DRAWN_TAG_VALUE_TYPES
+
+
+def _is_drawn_raw_tag(element: Any) -> bool:
+    """Whether a tag the reader keeps as raw bytes holds a value that is drawn.
+
+    The reader decodes tags stored as 2D only. The value type of any tag is a
+    16-bit word at ``0xd2`` of its primary bytes; a tag whose bytes cannot be
+    read counts as drawn, as every tag did before.
+    """
+    raw = getattr(element, "raw", None)
+    primary = getattr(raw, "primary_bytes", None)
+    try:
+        data = bytes(primary[_V8_TAG_VALUE_TYPE_OFFSET : _V8_TAG_VALUE_TYPE_OFFSET + 2])
+    except TypeError:
+        return True
+    if len(data) != 2:
+        return True
+    return int.from_bytes(data, "little") in _DRAWN_TAG_VALUE_TYPES
+
+
+def _is_deleted(element: Any) -> bool:
+    """Whether the element carries the deletion bit in its type word."""
+    deleted = getattr(element, "is_deleted", None)
+    if deleted is None:
+        flags = getattr(getattr(element, "raw", None), "type_and_flags", 0)
+        deleted = isinstance(flags, int) and bool(flags & 0x8000)
+    return bool(deleted)
+
+
+def _is_hidden(element: Any, model: Any) -> bool:
+    """Whether MicroStation does not display the element.
+
+    That is an element that carries the invisibility flag or lies inside one
+    that does. A reader that does not report the flag (ezdgn before 0.4)
+    hides nothing.
+    """
+    inherited = getattr(model, "is_effectively_invisible", None)
+    if callable(inherited):
+        return bool(inherited(element))
+    return bool(getattr(element, "is_invisible", False))
+
+
+def _element_type(element: Any) -> Any:
+    """The element type of a V8 element, without the deletion bit."""
+    element_type = getattr(getattr(element, "raw", None), "element_type", None)
+    if isinstance(element_type, bool) or not isinstance(element_type, int):
+        return None
+    return element_type & 0x7FFF
+
+
+def _reported_kind(element: Any) -> str:
+    """The kind an element is counted under: its own, or its element type's.
+
+    A multi-line (type 36) is counted under the name of its type: the reader
+    reports the kind ``DIMENSION`` for it.
+    """
+    element_type = _element_type(element)
+    kind = str(getattr(element, "kind", ""))
+    if kind and kind not in _UNKNOWN_KINDS and element_type != _MULTILINE_ELEMENT_TYPE:
+        return kind
+    return element_type_name(element_type)
 
 
 def _element_at(elements: Any, index: Any) -> Any | None:
@@ -705,6 +837,23 @@ def _append_summary_diagnostics(context: _V8ConversionContext) -> None:
                 source_kind=kind,
                 action="skipped",
                 details={"count": count},
+            )
+        )
+    hidden_total = sum(context.hidden_counts.values())
+    if hidden_total:
+        context.diagnostics.append(
+            ImportDiagnostic(
+                code="DGN_HIDDEN_ELEMENTS_SKIPPED",
+                severity="info",
+                message=(
+                    f"Left out {hidden_total} DGN element(s) that the drawing does "
+                    "not display (flagged as invisible)."
+                ),
+                action="skipped",
+                details={
+                    "count": hidden_total,
+                    "kinds": dict(sorted(context.hidden_counts.items())),
+                },
             )
         )
     shared_total = sum(context.shared_cell_counts.values())

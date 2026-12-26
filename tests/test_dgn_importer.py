@@ -403,9 +403,9 @@ def test_dgn_control_records_are_not_reported_as_unsupported_graphics() -> None:
 
     assert [
         (diagnostic.code, diagnostic.source_kind) for diagnostic in result.diagnostics
-    ] == [("DGN_UNSUPPORTED_ENTITY", "TYPE_33")]
+    ] == [("DGN_UNSUPPORTED_ENTITY", "DIMENSION")]
     assert result.statistics["skipped_entities"] == 1
-    assert result.statistics["skipped_entity_counts"] == {"TYPE_33": 1}
+    assert result.statistics["skipped_entity_counts"] == {"DIMENSION": 1}
 
 
 @pytest.mark.parametrize(("label", "expected"), [("'", "ft"), ('"', "inch")])
@@ -612,7 +612,7 @@ def test_dgn_summary_counts_each_undrawn_element_once() -> None:
         for diagnostic in result.diagnostics
         if diagnostic.code == "DGN_UNSUPPORTED_ENTITY"
     }
-    assert summary == {"TYPE_19": 1, "TYPE_33": 2, "TYPE_87": 1}
+    assert summary == {"SOLID_3D": 1, "DIMENSION": 2, "RASTER": 1}
     assert result.statistics["skipped_entities"] == 4
     assert result.statistics["skipped_entity_counts"] == summary
     assert result.statistics["deleted_elements"] == 0
@@ -641,11 +641,78 @@ def test_dgn_summary_leaves_out_what_has_a_diagnostic_of_its_own() -> None:
     assert sorted(codes) == [
         ("DGN_ENTITY_CONVERSION_FAILED", "LINE"),
         ("DGN_SHARED_CELL_UNRESOLVED", "SHARED_CELL_INSTANCE"),
-        ("DGN_UNSUPPORTED_ENTITY", "TYPE_33"),
+        ("DGN_UNSUPPORTED_ENTITY", "DIMENSION"),
     ]
     # The statistics still hold every entity that was not converted.
     assert result.statistics["skipped_entity_counts"] == {
         "LINE": 1,
+        "DIMENSION": 1,
         "SHARED_CELL_INSTANCE": 1,
-        "TYPE_33": 1,
+    }
+
+
+def _tag(
+    index: int, value_type: int, *, properties: int = 0, size: int = 172
+) -> SimpleNamespace:
+    """A tag record as the reader keeps it: raw bytes with the value type at 74."""
+    raw = bytearray(size)
+    raw[74:76] = value_type.to_bytes(2, "little")
+    tag = _unsupported(index, 37)
+    tag.record.raw_view = memoryview(bytes(raw))
+    tag.common_header = SimpleNamespace(properties=SimpleNamespace(raw=properties))
+    return tag
+
+
+def test_dgn_tags_are_counted_only_when_microstation_draws_them() -> None:
+    line = _entity("LINE", 0, 3, start_master=(0.0, 0.0), end_master=(1.0, 0.0))
+    text_tag = _tag(1, 1)
+    integer_tag = _tag(2, 3)
+    real_tag = _tag(3, 4)
+    binary_tag = _tag(4, 5)  # data an application keeps on an element
+    hidden_tag = _tag(5, 1, properties=0x0680)
+    short_tag = _tag(6, 1, size=40)  # ends before the value type
+    drawing = _drawing_in_file_order(
+        (line,),
+        {},
+        (line, text_tag, integer_tag, real_tag, binary_tag, hidden_tag, short_tag),
+    )
+
+    result = dgn_drawing_to_ir(drawing)
+
+    summary = {
+        diagnostic.source_kind: diagnostic.details["count"]
+        for diagnostic in result.diagnostics
+        if diagnostic.code == "DGN_UNSUPPORTED_ENTITY"
+    }
+    assert summary == {"TAG": 3}
+    assert result.statistics["skipped_entity_counts"] == {"TAG": 3}
+
+
+def test_dgn_undecoded_records_on_level_zero_are_not_drawables() -> None:
+    on_level_zero = _unsupported(0, 69)
+    on_level_zero.record.level = 0
+    dimension = _unsupported(1, 33)
+    drawing = _drawing_in_file_order((), {}, (on_level_zero, dimension))
+
+    result = dgn_drawing_to_ir(drawing)
+
+    assert result.statistics["skipped_entity_counts"] == {"DIMENSION": 1}
+
+
+def test_dgn_undecoded_elements_are_named_by_their_element_type() -> None:
+    kept_raw = (
+        _unsupported(0, 22),
+        _unsupported(1, 23),
+        _unsupported(2, 36),
+        _unsupported(3, 56),  # a type without a name keeps its number
+    )
+    drawing = _drawing_in_file_order((), {}, kept_raw)
+
+    result = dgn_drawing_to_ir(drawing)
+
+    assert result.statistics["skipped_entity_counts"] == {
+        "CONE": 1,
+        "MULTILINE": 1,
+        "POINT_STRING": 1,
+        "TYPE_56": 1,
     }

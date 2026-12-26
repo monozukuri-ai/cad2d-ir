@@ -23,6 +23,10 @@ from cad2d_ir.importers.base import (
     ImportResult,
     MissingOptionalDependencyError,
 )
+from cad2d_ir.importers.dgn_dimension import (
+    append_dimension_summary,
+    convert_v7_dimension,
+)
 from cad2d_ir.schema import validate_ir
 
 _EPSILON = 1.0e-12
@@ -30,8 +34,49 @@ _COMPLEX_KINDS = {"COMPLEX_CHAIN", "COMPLEX_SHAPE", "TEXT_NODE"}
 # The kind of a record the reader keeps as raw bytes.
 _UNSUPPORTED_KIND = "UNSUPPORTED"
 _AUTO_TEXT_ENCODINGS = ("ascii", "cp932", "latin-1")
-# V7 control, group-data, tag, and application records are not drawables.
-_NON_GRAPHIC_ELEMENT_TYPES = frozenset({5, 8, 9, 10, 37, 66})
+# V7 control, group-data and application records are not drawables.
+_NON_GRAPHIC_ELEMENT_TYPES = frozenset({5, 8, 9, 10, 66})
+# A tag holds one value of a tag set. MicroStation draws it as a text when the
+# value is a string, an integer or a real number (value types 1, 3 and 4) and
+# the tag is not hidden; a tag with a binary value (type 5) is data that an
+# application keeps on an element and is never drawn.
+_TAG_ELEMENT_TYPE = 37
+_DRAWN_TAG_VALUE_TYPES = frozenset({1, 3, 4})
+# The value type of a V7 tag: a 16-bit word at this byte of the record.
+_V7_TAG_VALUE_TYPE_OFFSET = 74
+# The property bit of an element that is not displayed.
+_INVISIBLE_PROPERTY = 0x0080
+# The kind an element is counted under when the reader keeps it as raw bytes:
+# the name of its element type, so that a report says "DIMENSION" and not
+# "TYPE_33". A type without a name here stays ``TYPE_<number>``.
+_ELEMENT_TYPE_NAMES: dict[int, str] = {
+    2: "CELL",
+    3: "LINE",
+    4: "LINE_STRING",
+    6: "SHAPE",
+    7: "TEXT_NODE",
+    11: "CURVE",
+    12: "COMPLEX_CHAIN",
+    14: "COMPLEX_SHAPE",
+    15: "ELLIPSE",
+    16: "ARC",
+    17: "TEXT",
+    18: "SURFACE_3D",
+    19: "SOLID_3D",
+    22: "POINT_STRING",
+    23: "CONE",
+    24: "BSPLINE_SURFACE",
+    27: "BSPLINE_CURVE",
+    33: "DIMENSION",
+    35: "SHARED_CELL_INSTANCE",
+    36: "MULTILINE",
+    37: "TAG",
+    87: "RASTER",
+    90: "RASTER_REFERENCE",
+    94: "RASTER_FRAME",
+    105: "MESH",
+    106: "EXTENDED_ELEMENT",
+}
 # Records that draw nothing by themselves: the pole, boundary, knot and weight
 # records that belong to the B-spline header before them, and a shared cell
 # definition, which only its instances draw.
@@ -190,6 +235,7 @@ def dgn_drawing_to_ir(
     entities = _convert_sequence(source_entities, context)
     _collect_unsupported_graphics(context)
     _append_summary_diagnostics(context)
+    append_dimension_summary(context)
 
     settings = drawing.design_settings
     unit_name = getattr(settings, "master_unit_name", None)
@@ -434,6 +480,9 @@ def _convert_entity(
 
     if kind == "BSPLINE_CURVE":
         return [_convert_bspline(source_entity, common, context)]
+
+    if kind == "DIMENSION":
+        return convert_v7_dimension(source_entity, common, context)
 
     if kind in _COMPLEX_KINDS:
         context.flattened_counts[kind] += 1
@@ -860,8 +909,10 @@ def _collect_unsupported_graphics(context: _ConversionContext) -> None:
     """Count the drawable records the reader did not decode, once each.
 
     Left out: records without a display header, deleted records, control and
-    support records, and the parts of a complex element that is not decoded
-    either (its header is the one element that is counted).
+    support records, records on level 0, tags that are not drawn, and the
+    parts of a complex element that is not decoded either (its header is the
+    one element that is counted). An element is counted under the name of its
+    element type.
     """
     elements = getattr(context.drawing, "elements", ())
     for element in getattr(context.drawing, "unsupported_elements", ()):
@@ -875,10 +926,43 @@ def _collect_unsupported_graphics(context: _ConversionContext) -> None:
             or element_type in _SUPPORT_ELEMENT_TYPES
         ):
             continue
+        if getattr(record, "level", None) == 0:
+            # V7 displays levels 1 to 63. A record the reader does not decode
+            # that sits on level 0 is a control record of an application.
+            continue
+        if element_type == _TAG_ELEMENT_TYPE and not _is_drawn_tag(element):
+            continue
         parent = _element_at(elements, getattr(element, "parent_index", None))
         if parent is not None and _kind(parent) == _UNSUPPORTED_KIND:
             continue
-        context.skipped_counts[f"TYPE_{element_type or 'UNKNOWN'}"] += 1
+        context.skipped_counts[element_type_name(element_type)] += 1
+
+
+def element_type_name(element_type: Any) -> str:
+    """The kind a DGN element type is reported under when it is not decoded."""
+    if isinstance(element_type, bool) or not isinstance(element_type, int):
+        return "TYPE_UNKNOWN"
+    return _ELEMENT_TYPE_NAMES.get(element_type, f"TYPE_{element_type}")
+
+
+def _is_drawn_tag(element: Any) -> bool:
+    """Whether a V7 tag record is one MicroStation draws as a text.
+
+    The value type is read from the record itself, as the reader keeps a tag
+    as raw bytes. A record whose bytes cannot be read counts as not drawn.
+    """
+    properties = getattr(getattr(element, "common_header", None), "properties", None)
+    raw_properties = getattr(properties, "raw", 0)
+    if isinstance(raw_properties, int) and raw_properties & _INVISIBLE_PROPERTY:
+        return False
+    view = getattr(getattr(element, "record", None), "raw_view", None)
+    try:
+        data = bytes(view[_V7_TAG_VALUE_TYPE_OFFSET : _V7_TAG_VALUE_TYPE_OFFSET + 2])
+    except TypeError:
+        return False
+    if len(data) != 2:
+        return False
+    return int.from_bytes(data, "little") in _DRAWN_TAG_VALUE_TYPES
 
 
 def _element_at(elements: Sequence[Any], index: Any) -> Any | None:

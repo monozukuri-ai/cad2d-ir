@@ -1,5 +1,131 @@
 # Changelog
 
+## 0.25.0
+
+- DGN: dimension elements (type 33) are drawn. A DGN dimension stores what it
+  is made from and no picture, so the importer lays it out from the values
+  `ezdgn` 0.4 returns: a leader (dimension type 53) as the line through its
+  points with an arrowhead or a dot at the first one, and a linear dimension
+  between consecutive points (types 1 and 2) with its witness lines,
+  dimension line, terminators and text. The result is a `DIMENSION`
+  (`dim_kind` `LINEAR` for one measured distance, `GENERIC` otherwise) whose
+  `definition.block` names a block `*DGN_D<id>` with the lines, polylines,
+  circles and text of the picture, in drawing coordinates;
+  `definition.source_geometry` keeps the stored type, points and accuracy.
+  New diagnostic `DGN_DIMENSION_REBUILT` (warning, `approximated`,
+  `details.count`): the picture is this reader's layout and not one read
+  from the file. A measured value is written from the measured length, the
+  scale of the dimension and its accuracy; unit labels, tolerances, prefixes,
+  suffixes and dual units are not applied, and an arrowhead is drawn as its
+  two strokes. Most bits of the flag words that say how a value is written
+  have no rule yet, so a measured value is written only for the combinations
+  whose display is confirmed to be that plain number; a dimension of another
+  combination is drawn when all of its texts are stored and skipped when it
+  needs its measured value. A dimension is drawn only when its picture
+  occupies the range the element stores for itself: exactly for a leader,
+  within one and a half text heights for a linear dimension, whose text
+  extent is an estimate. A dimension of another type (angles, radii,
+  ordinates), with an accuracy, a value format or a terminator the importer
+  has no rule for, of a V7 3D design, or whose picture does not fit or would
+  hold a number that is not finite stays skipped and is counted by
+  `DGN_UNSUPPORTED_ENTITY` under `DIMENSION`. Dimensions used to be skipped
+  altogether. The `dgn` and `all` extras now require `ezdgn` 0.4.
+- DGN V8: an element of type 36, which `ezdgn` reports under the kind
+  `DIMENSION`, is a multi-line. It is counted as a skipped `MULTILINE`.
+- DGN: an element the reader does not decode is reported under the name of
+  its element type instead of `TYPE_<n>`: `DIMENSION`, `SURFACE_3D`,
+  `SOLID_3D`, `POINT_STRING`, `CONE`, `MULTILINE`, `TAG`, `RASTER`,
+  `EXTENDED_ELEMENT` and so on. This is the `source_kind` of
+  `DGN_UNSUPPORTED_ENTITY` and the key in `statistics.skipped_entity_counts`.
+  A type without a name keeps `TYPE_<n>`.
+- DGN V8: elements the drawing does not display are no longer converted: an
+  element that carries the invisibility flag, and what lies inside one. They
+  were drawn as if visible. `DGN_HIDDEN_ELEMENTS_SKIPPED` (info) gives their
+  number and the number per kind, `statistics.hidden_elements` the total; they
+  are not counted as skipped. Deleted V8 elements are left out as deleted V7
+  records are (`statistics.deleted_elements`). Needs `ezdgn` 0.4, which
+  reports the flags.
+- DGN: a tag (type 37) is counted as a skipped `TAG` only when MicroStation
+  draws it: its value is a string, an integer or a real number and the tag is
+  not hidden. A tag with a binary value is data an application keeps on an
+  element and is never drawn. V7 counted no tag and V8 counted every tag.
+- DGN V7: a record the reader does not decode that sits on level 0 is a
+  control record of an application and is no longer counted as a skipped
+  element (V7 displays levels 1 to 63).
+- DWG, DXF: a multileader (`MULTILEADER`) is converted. It is drawn as the
+  entities a program shows for it: every leader line from the base of its
+  arrowhead (`LWPOLYLINE`), the arrowhead (a solid `HATCH` triangle for the
+  default one, an `INSERT` of the arrowhead block otherwise), the landing
+  (`LINE`) and the label: an `MTEXT`, with the line under it or the frame
+  around it where the multileader asks for one, or an `INSERT` of the block
+  with the values of its attributes. Every part carries the handle of the
+  multileader as `source.id`, `source.kind` `MULTILEADER` and its role in
+  `metadata.<format>.multileader.part`. A file does not store how wide a text
+  is drawn, so the line under a text and the frame around one are estimated
+  and marked `estimated`. The background fill behind a text is not drawn, and
+  a spline leader is the polyline through its points. New diagnostics
+  `DWG_MULTILEADER_AS_LINES` and `DXF_MULTILEADER_AS_LINES` (info, `exploded`,
+  `details.count`) and DWG statistic `exploded_multileaders`. A multileader
+  with a tolerance label, with a block label whose block is not in the
+  drawing, or with numbers that are not finite stays unsupported. A DWG needs
+  `ezdwg` 0.24 and a file of R2000 or later. Multileaders used to be skipped:
+  counted under `DWG_UNSUPPORTED_ENTITY`, and one `DXF_IMPORT_WARNING` each.
+- DWG, DXF: a table (`ACAD_TABLE`) is drawn as a reference to the anonymous
+  block that holds its lines and cell texts: an `INSERT` with `source.kind`
+  `ACAD_TABLE`. The cells are not kept as a table. New diagnostics
+  `DWG_TABLE_AS_BLOCK` and `DXF_TABLE_AS_BLOCK` (info, `converted`,
+  `details.count`) and DWG statistic `table_references`. A table whose block
+  is not in the file, or whose placement holds a number that is not finite,
+  is counted as unsupported. In a DWG the reference has no colour of its own,
+  and a table that does not lie in the XY plane stays unsupported; a DWG
+  needs `ezdwg` 0.24. A DXF table used to give one `DXF_IMPORT_WARNING`, and
+  a DWG table was not reported at all.
+- DXF: the entities the reader does not convert are counted as the DWG
+  importer counts them: one `DXF_UNSUPPORTED_ENTITY` per kind for the whole
+  file (warning, `skipped`, `source_kind`, `details.count`). Each such record
+  used to give one `DXF_IMPORT_WARNING` with the kind in its text.
+  `statistics.skipped_entity_counts` (new for DXF) gives the numbers per kind
+  together with the entities that failed to convert;
+  `statistics.skipped_entities` is their sum plus the remaining parser
+  warnings.
+- DWG: the entities of a file that the DWG reader does not hand over are
+  counted. The importer asks `ezdwg` for the type of every object of the
+  file. An entity of a type the reader does not hand over (an underlay, a
+  mesh, an entity of an application under the name of its class) is counted
+  under `DWG_UNSUPPORTED_ENTITY`, and an entity of a kind the importer
+  converts that is missing among the entities it was given is counted under
+  the new `DWG_ENTITY_NOT_READ` (warning, `skipped`, `details.count`). Both
+  are in `statistics.skipped_entity_counts`. Neither was reported before.
+- DWG, DXF: the name of a kind that comes from the file (the record name of
+  a DXF entity, the class of a DWG object) is kept as an identifier when it
+  becomes a `source_kind`: upper case, a character other than `A`-`Z`, `0`-`9`
+  and `_` replaced by `_`, at most 48 characters
+  (`cad2d_ir.diagnostics.source_kind_name`).
+- DWG, DXF: records that put nothing on a drawing are no longer counted as
+  skipped entities: lights and cameras, a viewport that is not on a
+  paper-space sheet or whose window has no size, DWG long transactions, and
+  DXF `VERTEX` and `SEQEND` records without their entity. New diagnostics
+  `DWG_NONGRAPHIC_ENTITY_IGNORED` and `DXF_NONGRAPHIC_ENTITY_IGNORED` (info)
+  give their number and the number per kind. A DWG viewport without a window
+  used to be counted under `DWG_UNSUPPORTED_ENTITY`, and a DXF one gave a
+  warning; a viewport whose data cannot be read is still counted.
+- DWG, DXF: an entity of an application whose stored picture (its proxy
+  graphic) holds nothing is not counted as skipped: a program without that
+  application shows nothing for it. New diagnostics
+  `DWG_EMPTY_PROXY_GRAPHIC_IGNORED` and `DXF_EMPTY_PROXY_GRAPHIC_IGNORED`
+  (info, `details.count`, `details.kinds` the number of kinds). One with a
+  picture, or without a stored one, is counted as unsupported, and so are the
+  kinds a program draws from their own data or from another file (tables,
+  meshes, underlays), whatever their picture is. A DWG needs `ezdwg` 0.24 for
+  this; with an older one all of them are counted as unsupported.
+- DWG: `DWG_UNSUPPORTED_ENTITY` is reported for a kind also when an entity of
+  that kind failed to convert. Its count leaves out the failed ones, which
+  have a diagnostic of their own. The summary of the kind used to be missing
+  then.
+- `dwg_document_to_ir` takes `entity_type_counts`,
+  `empty_proxy_graphic_counts` and `table_references` (the file entry point
+  fills them from `ezdwg.raw`). IR version unchanged.
+
 ## 0.24.2
 
 - EXB: the text alignment codes 9, 10 and 11 are read as CAXA draws them. A

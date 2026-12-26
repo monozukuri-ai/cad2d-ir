@@ -193,6 +193,7 @@ Block names are unique in the IR. When two block headers carry the same name (an
 | `SPLINE` | `SPLINE` | degree, controls, knots, weights, closure retained |
 | `TEXT`, `MTEXT` | `TEXT` / `MTEXT` | placement and exposed formatting retained; a justified `TEXT` is anchored at its alignment point. An `MTEXT` has its text without the inline formatting codes (the stored text is in `metadata.dwg.raw_text`) and is drawn with the `width_factor` of its text style (`tables.text_styles`) |
 | `TOLERANCE` | `LWPOLYLINE`, `LINE`, `TEXT` | the feature control frame drawn as the box of each row, the lines between its compartments and one centered `TEXT` per compartment, with the symbols of the GDT font as Unicode characters (`DWG_TOLERANCE_EXPLODED`); the text height is the one `ezdwg` reports (stored with the entity in R13/R14, otherwise the one of the dimension style) and compartment widths are estimated; skipped with `DWG_UNSUPPORTED_ENTITY` when no height is known |
+| `MULTILEADER` | `LWPOLYLINE`, `HATCH`, `LINE`, `MTEXT`, `INSERT` | drawn as its parts (`DWG_MULTILEADER_AS_LINES`): the leader lines, the arrowheads (a solid `HATCH` triangle, or an `INSERT` of the arrowhead block), the landing, and the label (an `MTEXT`, or an `INSERT` of the block with its attribute values); see "Multileaders" below. Needs `ezdwg` 0.24 or later |
 | `VIEWPORT` | `viewports` of its layout | window and view of a paper-space viewport (`ezdwg` 0.12.12 or later); the viewport that stands for the sheet itself is left out |
 | `ATTRIB` | `attribute_texts` and `attributes` of its `INSERT` | attached by owner handle, with its own position, size, justification, layer and color; invisible ones carry `visible: false`; one whose `INSERT` is unknown stays a `TEXT` (and is skipped when invisible) |
 | `ATTDEF` | `TEXT` | definitions inside a block definition (templates) are skipped with `DWG_HIDDEN_ATTRIBUTE_SKIPPED`, constant definitions stay in the block with their value; a definition outside of a block is shown by its tag |
@@ -206,6 +207,36 @@ Linetypes need `ezdwg` 0.12.10 or later. `tables.linetypes` holds the linetype t
 
 A `DIMENSION` refers to the anonymous block that holds its saved graphics by handle. When that block is in the IR, `definition.block` names it, the same reference the DXF codec keeps (group 2), so renderers and the DXF export use the saved graphics instead of rebuilding them from the definition points.
 
+### Multileaders
+
+A `MULTILEADER` (`ezdwg` 0.24 or later, R2000 and later files) is drawn as the entities a program shows for it. The IR has no entity for a multileader, so every part is an entity of its own with the handle of the multileader as its `source.id`, `source.kind` `MULTILEADER` and its role in `metadata.dwg.multileader.part`:
+
+| part | IR entity | how it is drawn |
+| --- | --- | --- |
+| `leader_line` | `LWPOLYLINE` | from the arrowhead through the points of the line to the landing; a spline leader is the polyline through its points (`approximation.source_kind` `MULTILEADER_SPLINE`) |
+| `arrowhead` | solid `HATCH`, or `INSERT` | the default arrowhead is a filled triangle, as long as the arrow size and a third of it wide, and the line begins at its base; another arrowhead is a reference to its block at the tip, scaled by the arrow size and turned along the line. A line shorter than two arrow sizes has no arrowhead |
+| `landing` | `LINE` | from the end of the leader lines towards the label, when the multileader has one |
+| `underline` | `LINE` | where the label asks for a line under its text |
+| `text` | `MTEXT` | location, height, direction, attachment, column width and style of the label; the text is plain, and the stored text is in `metadata.dwg.raw_text` |
+| `text_frame` | closed `LWPOLYLINE` | the frame around the text |
+| `block` | `INSERT` | the block label, with the values of its attributes as `attribute_texts` and `attributes`, placed where the block defines them |
+
+The leader lines, arrowheads and landings take the colour, linetype and lineweight of the leader (BYBLOCK ones are those of the multileader itself); the text takes its own colour.
+
+A DWG does not store how wide a text is drawn, and the line under a text and the frame around one depend on it. Their length is estimated from the characters of the text and the width factor of its style, and these parts carry `estimated: true` beside `part`. `DWG_MULTILEADER_AS_LINES` gives the number of multileaders in `details.count` and, when they occur, the numbers of estimated parts (`estimated_extents`), of texts whose background fill is not drawn (`background_masks`), of spline leaders (`spline_leaders`), of arrowheads whose block is unknown (`unknown_arrowheads`) and of attribute values whose definition the block does not hold (`attributes_without_definition`). `statistics["exploded_multileaders"]` counts the multileaders.
+
+A multileader with a tolerance label, one with a block label whose block is not in the drawing and one with numbers that are not finite are not drawn: they are counted under `DWG_UNSUPPORTED_ENTITY`. The DXF reader draws a `MULTILEADER` record the same way (`DXF_MULTILEADER_AS_LINES`, `metadata.dxf.multileader`).
+
+### Entities that are left out
+
+`DWG_UNSUPPORTED_ENTITY` counts, per kind, the entities the importer does not convert. They are the kinds `ezdwg` hands over and the importer has no mapping for (3D solids and surfaces, `RAY`, `XLINE`, `SHAPE`, `WIPEOUT`, OLE frames, ...) and the entities of the file `ezdwg` does not hand over at all: the importer asks `ezdwg` for the type of every object of the file (`entity_type_counts` of `dwg_document_to_ir`) and counts the entities of the other types under the name of their type, which for the entities of an application is the name of their class (`ACAD_TABLE`, the underlays, custom objects). Such a name comes from the file; it is kept in upper case with every character other than `A`-`Z`, `0`-`9` and `_` replaced by `_`, and cut after 48 characters.
+
+A program without the application of such an entity shows the picture the file stores for it (its proxy graphic). When that picture holds nothing, the entity shows nothing there either: it is not counted as left out, and `DWG_EMPTY_PROXY_GRAPHIC_IGNORED` (info) gives the number of these entities (`ezdwg` 0.24 or later reads the pictures; with an older one they are counted as unsupported). An entity of an application with a picture, or without a stored one, and the kinds a program draws from their own data or from another file (tables, meshes, underlays, ...) are counted whatever their picture is. The DXF reader applies the same rule to the records it does not convert (`DXF_EMPTY_PROXY_GRAPHIC_IGNORED`).
+
+An entity of a kind the importer converts that the file holds and `ezdwg` did not hand over (its record could not be read) is counted under `DWG_ENTITY_NOT_READ`.
+
+Records that put nothing on a drawing are not counted as left out; `DWG_NONGRAPHIC_ENTITY_IGNORED` (info) gives their number: lights and cameras (aids for rendering a 3D view, which a program shows on the screen and does not plot), long transactions, and a `VIEWPORT` that is not on a paper-space sheet or whose window has no size. The vertices of polylines and the records that end a block or a sequence belong to their entity and are not counted either.
+
 R13/R14 files need `ezdwg` 0.12.11 or later for block references, multi-line text, hatches, solids, splines, attributes and dimensions, and for block membership. With an older `ezdwg` these files only yield lines, arcs, circles, ellipses, points, lightweight polylines and single-line text, all in model space. R13/R14 have neither lineweights nor a layer plot flag, and their symbol names (layers, blocks, linetypes) are upper case.
 
 Pattern fills carry the definition lines of their pattern (`pattern_lines`, with `pattern_angle` and `pattern_scale`; see docs/SCHEMA_NOTES.md), again with `ezdwg` 0.12.10 or later.
@@ -218,7 +249,7 @@ A justified `TEXT` is anchored at its alignment point (see "Text anchor" in docs
 
 Each `ATTRIB` is attached to the `INSERT` that owns it, wherever that reference lives: in model space, inside a block definition or on a sheet. `statistics["attached_attributes"]` counts them.
 
-Paper space becomes `layouts` (see "Layouts" in docs/SCHEMA_NOTES.md), one per sheet that holds entities or a viewport onto model space. With `ezdwg` 0.12.12 or later, `Document.layouts()` gives each sheet its name, tab order and paper, and tells which sheet was current when the file was saved (its entities are stored without an owner). Viewports need that release as well: older ones decode no viewport geometry, and those viewports are counted under `DWG_UNSUPPORTED_ENTITY`. Without layout objects (older `ezdwg`, or files written before R2000) the sheets are told apart by their block record and named `Layout1`, `Layout2`, ... When model space holds no entity, the active sheet becomes `entities` (`DWG_LAYOUT_PROMOTED`). `statistics["layouts"]` and `statistics["converted_layout_entities"]` count what stays in `layouts`. R13/R14 keep the view of a viewport in extended data, which is not read: their viewports have a window but no view.
+Paper space becomes `layouts` (see "Layouts" in docs/SCHEMA_NOTES.md), one per sheet that holds entities or a viewport onto model space. With `ezdwg` 0.12.12 or later, `Document.layouts()` gives each sheet its name, tab order and paper, and tells which sheet was current when the file was saved (its entities are stored without an owner). Viewports need that release as well: older ones decode no viewport geometry, and those viewports are counted under `DWG_UNSUPPORTED_ENTITY`. A viewport whose window has no size shows nothing and is not counted (`DWG_NONGRAPHIC_ENTITY_IGNORED`). Without layout objects (older `ezdwg`, or files written before R2000) the sheets are told apart by their block record and named `Layout1`, `Layout2`, ... When model space holds no entity, the active sheet becomes `entities` (`DWG_LAYOUT_PROMOTED`). `statistics["layouts"]` and `statistics["converted_layout_entities"]` count what stays in `layouts`. R13/R14 keep the view of a viewport in extended data, which is not read: their viewports have a window but no view.
 
 DWG units come from the `$INSUNITS` header variable (`ezdwg` >= 0.11 `Document.header_variables()`); mapped codes fill `header.units` (and therefore `$INSUNITS` on DXF export), the raw code is recorded in header metadata, and unmapped codes or R14 files (no `$INSUNITS`) fall back to `unknown` with the reason in metadata plus a diagnostic. Non-zero Z coordinates are projected to XY and reported. Unsupported 3D/presentation entities are skipped with aggregate diagnostics. Block base points are also not exposed; recovered block bodies use `[0, 0]` and state that limitation in metadata.
 
@@ -240,6 +271,7 @@ routing through DXF.
 | B-spline curve | `SPLINE` | open interior knots are expanded to an exact clamped knot vector; closed non-uniform knots remain metadata and are diagnosed |
 | type-11 curve | `LWPOLYLINE` | control-polyline approximation is diagnosed |
 | complex chain/shape, text node | child IR entities | parent record indexes retained and flattening diagnosed |
+| dimension (type 33) | `DIMENSION` with its picture in a block | laid out from the stored definition and diagnosed; see "Dimensions" |
 
 V7 level numbers become deterministic layer names (`DGN_LEVEL_<n>`). V7
 line-style and line-weight indexes remain metadata because they do not have a
@@ -271,7 +303,8 @@ and 3D models are projected to XY with `DGN_3D_FLATTENED`.
 | B-spline curve | `LWPOLYLINE` | the stream does not expose order or knots yet, so the pole control polyline stands in and is diagnosed |
 | type-11 curve | `LWPOLYLINE` | control-polyline approximation is diagnosed |
 | complex chain/shape | child IR entities | parent element indexes retained and flattening diagnosed |
-| dimension | skipped | only a bounded anchor is decoded upstream |
+| dimension (type 33) | `DIMENSION` with its picture in a block | laid out from the stored definition and diagnosed; see "Dimensions" |
+| multi-line (type 36) | skipped | `ezdgn` reports it under the kind `DIMENSION` with an anchor only; counted as `MULTILINE` |
 
 V8 level IDs become `DGN_LEVEL_<n>` layer names. With `ezdgn` 0.2.8 or later
 the level table is applied to the layers (`DGN_V8_LEVEL_TABLE_APPLIED`):
@@ -285,14 +318,70 @@ are not decoded, so colors stay indices without a resolved RGB. V8 text
 arrives already decoded by `ezdgn` (UTF-8, Windows-1252, or the escaped
 Windows-1252 marker), so the `encoding=` option does not apply to V8 input.
 
+### Dimensions
+
+A DGN dimension element (type 33) stores what the dimension is made from: its
+reference points, the sizes of text, terminators and witness lines, the
+directions of the dimension line and of the witness lines, option blocks and
+text strings. It holds no picture. `ezdgn` 0.4 returns the stored values, and
+the adapter (`cad2d_ir.importers.dgn_dimension`) lays the dimension out and
+keeps the result as a `DIMENSION` whose `definition.block` names a block
+`*DGN_D<id>`, in drawing coordinates, as the adapters that read a saved
+picture do. `definition.source_geometry` keeps the stored type, points,
+scale, accuracy and the kinds of the option blocks.
+
+Two layouts are drawn, in V7 2D and in V8:
+
+- a leader (dimension type 53): the line through its points and a terminator
+  at the first one, an arrowhead (its two strokes) or a dot;
+- a linear dimension between consecutive points (types 1 and 2): witness
+  lines from the two stored sizes, the dimension line at the stored distance
+  from the first point, a terminator at each end (inside while the text and
+  two leaders fit between the witness lines, outside otherwise) and the text
+  above the line, centred or at its stored offset. One measured distance is
+  a `LINEAR` dimension with `points.p1`, `points.p2`, `rotation` and
+  `measurement`; a chain of distances is `GENERIC`.
+
+The text is the stored string of the point when it has one, with an asterisk
+standing for the measured value, and otherwise the measured value: the
+measured length times the scale of the dimension, in master units, with the
+decimals of the accuracy code and its trailing zeros kept or dropped as the
+element says. Unit labels, sub-unit notation, tolerances, prefixes, suffixes,
+dual units, text frames and the fill of an arrowhead are not applied.
+
+The first two of the four stored flag words say how a dimension writes its
+value, and most of their bits have no rule here. A measured value is
+therefore written only for the combinations whose display is confirmed to be
+that plain number (`_VALUE_FORMATS` in the adapter: the one of the public
+sample, and one found on files that are not redistributed). A dimension of
+another combination that needs its measured value is not drawn; one whose
+texts are all stored is drawn whatever its format.
+
+The picture is this adapter's and not one read from the file, so every
+dimension drawn is counted by `DGN_DIMENSION_REBUILT` (warning,
+`approximated`) and in `statistics.approximated_entities`. A dimension is
+drawn only when its picture occupies the range the element stores for
+itself: within one unit of resolution for a leader, and within one and a
+half text heights for a linear dimension, whose text extent is an estimate
+(the file does not store how wide a text is drawn). What is not drawn is
+counted by `DGN_UNSUPPORTED_ENTITY` under `DIMENSION`: the other dimension
+types (angles, radii, ordinates), a terminator, an accuracy code or a value
+format without a rule, texts the point flags do not account for, a 3D leader
+outside a plane
+parallel to XY, a V7 3D design, a design without a unit scale (leaders are
+still drawn), and a picture that does not fit its range. With `ezdgn` before
+0.4 every dimension is skipped, as before.
+
 ### Skipped elements
 
 What a DGN file draws and the adapter does not convert is summed up per
 element kind: one `DGN_UNSUPPORTED_ENTITY` per kind with the number in
 `details.count`, and the same numbers in `statistics.skipped_entity_counts`.
-A record the reader keeps as raw bytes is listed under its element type
-(`TYPE_33` is a dimension). Each element is counted once, and only what the
-source draws:
+A record the reader keeps as raw bytes is listed under the name of its element
+type: `DIMENSION` (type 33), `SURFACE_3D` and `SOLID_3D` (18 and 19),
+`POINT_STRING` (22), `CONE` (23), `MULTILINE` (36), `TAG` (37), `RASTER` (87),
+`EXTENDED_ELEMENT` (106) and so on; a type without a name stays `TYPE_<n>`.
+Each element is counted once, and only what the source draws:
 
 - a deleted V7 record stays in the file until the file is compressed and is
   not part of the drawing; such records are neither converted nor skipped
@@ -300,10 +389,24 @@ source draws:
 - control and support records draw nothing by themselves: the pole, boundary,
   knot and weight records of a B-spline belong to its header, and a shared
   cell definition is drawn only by its instances;
+- a V7 record the reader does not decode that sits on level 0 is a control
+  record of an application (V7 displays levels 1 to 63);
 - the parts of a complex element that is not decoded either are not counted
   beside its header (a raster image is one element, not one per scan line);
 - a V8 text node inside a cell is not skipped: its texts are entities of the
-  model and are converted there.
+  model and are converted there;
+- a tag (type 37) is counted when MicroStation draws it as a text: its value
+  is a string, an integer or a real number, and the tag is not hidden. A tag
+  with a binary value is data an application keeps on an element (a drawing
+  converted from DWG holds the extended data of its entities this way) and is
+  never drawn. The adapter does not draw tags yet, so a drawn tag is a skipped
+  `TAG`;
+- a V8 element that carries the invisibility flag, or lies inside an element
+  that does, is not displayed by MicroStation. It is neither converted nor
+  skipped; `DGN_HIDDEN_ELEMENTS_SKIPPED` gives the number per kind
+  (`statistics.hidden_elements`). This needs `ezdgn` 0.4, which reports the
+  flag; with an older reader such elements are converted as before. A deleted
+  V8 element is left out in the same way as a deleted V7 record.
 
 An element whose conversion failed (`DGN_ENTITY_CONVERSION_FAILED`) and a V7
 shared cell instance without a definition (`DGN_SHARED_CELL_UNRESOLVED`) have
