@@ -18,10 +18,10 @@ entity/source identifiers and structured details.
 | `DGN_CURVE_APPROXIMATED` | warning | approximated | DGN import | A type-11 control curve was represented as a polyline, or closed non-uniform B-spline knots remained metadata. |
 | `DGN_ENCODING_DETECTED` | info | detected | DGN import | `encoding="auto"` selected ASCII, CP932, or Latin-1 by probing all DGN text elements. |
 | `DGN_ENTITY_CONVERSION_FAILED` | error | skipped | DGN import | A malformed DGN entity was skipped. |
-| `DGN_SHARED_CELL_UNRESOLVED` | warning | skipped | DGN import | V8 shared-cell instances were skipped because shared-cell definitions are not decoded yet. |
+| `DGN_SHARED_CELL_UNRESOLVED` | warning | skipped | DGN import | Shared-cell instances were skipped. V8: all of them, because shared-cell definitions are not decoded yet; one diagnostic, and `details.count` is their number. V7: an instance of a cell that has no definition; one diagnostic per instance. |
 | `DGN_TEXT_DECODE_REPLACED` | warning | normalized | DGN import | DGN text bytes could not be decoded with the selected encoding. |
 | `DGN_UNKNOWN_UNITS` | warning | - | DGN import | The DGN master-unit label had no IR unit mapping. |
-| `DGN_UNSUPPORTED_ENTITY` | warning | skipped | DGN import | An unsupported DGN graphic entity was skipped. |
+| `DGN_UNSUPPORTED_ENTITY` | warning | skipped | DGN import | Unsupported DGN graphic elements were skipped: one diagnostic per element kind (`TYPE_<n>` is the element type of a record the reader does not decode), and `details.count` is their number. Counted once each, and only what the source draws: not deleted records, not control and support records (B-spline poles, boundaries, knots and weights; shared cell definitions), not the parts of a complex element that is not decoded either, and not the elements that have a diagnostic of their own (`DGN_ENTITY_CONVERSION_FAILED`, `DGN_SHARED_CELL_UNRESOLVED`). |
 | `DGN_V8_LEVEL_TABLE_APPLIED` | info | preserved_metadata | DGN import | The V8 level table (`ezdgn` >= 0.2.8) was applied to the layers: `tables.layers[*].metadata.dgn` carries the level name, number and ByLevel line weight, style and color index; `details.undefined_levels` lists level IDs used by elements but missing from the table. |
 | `DGN_V8_EXTRA_MODELS_SKIPPED` | warning | skipped | DGN import | A multi-model V8 file was reduced to the first model containing drawable entities. |
 | `DWG_CURVE_APPROXIMATED` | warning | approximated | DWG import | Source geometry was approximated. |
@@ -40,7 +40,7 @@ entity/source identifiers and structured details.
 | `DWG_TOLERANCE_EXPLODED` | warning | exploded | DWG import | Feature control frames (`TOLERANCE`) were drawn as the lines of their frame and one `TEXT` per compartment; compartment widths are estimated. |
 | `DWG_UNSUPPORTED_INSUNITS` | warning | normalized | DWG import | A `$INSUNITS` code without an IR units mapping fell back to unknown. |
 | `DWG_UNRESOLVED_BLOCK_REFERENCE` | warning | - | DWG import | A referenced DWG block was not resolved. |
-| `DWG_UNSUPPORTED_ENTITY` | warning | skipped | DWG import | An unsupported DWG entity was skipped. |
+| `DWG_UNSUPPORTED_ENTITY` | warning | skipped | DWG import | Unsupported DWG entities were skipped: one diagnostic per entity kind, and `details.count` is their number. |
 | `DWG_ZERO_INSERT_SCALE_NORMALIZED` | warning | normalized | DWG import | A zero insert scale was replaced. |
 | `DWF_APPEARANCE_EFFECTS_FLATTENED` | warning | flattened | DWF import | Clipping, opacity-mask, or compositing effects remain metadata counts and are not applied to IR geometry. |
 | `DWF_COLOR_GRADIENT_FLATTENED` | warning | flattened | DWF import | Per-vertex colors were retained only as metadata. |
@@ -52,8 +52,9 @@ entity/source identifiers and structured details.
 | `DWF_MIXED_SHEET_UNITS` | warning | - | DWF import | Sheets used different paper units, so coordinates were retained per sheet with unknown document units. |
 | `DWF_MULTISHEET_FLATTENED` | warning | flattened | DWF import | Multiple sheets with different units were placed in one IR modelspace at their own coordinates, with sheet metadata retained. |
 | `DWF_MULTISHEET_TILED` | warning | flattened | DWF import | Multiple sheets were laid out on a grid in one IR modelspace; each sheet's offset is in `source.metadata.dwf.sheets`. |
+| `DWF_GRADIENT_FILL_FLATTENED` | warning | flattened | DWF import | DWFx paths filled with a gradient were painted in one colour, the mean of the gradient over the area; `details.count` is their number and the gradient is kept in `metadata.dwf.fill_gradient`. |
 | `DWF_UNPAINTED_PATH_IGNORED` | info | - | DWF import | DWFx paths that paint nothing in the source (no fill and no stroke, or a fill without area) were not converted; `details.count` is their number. |
-| `DWF_UNSUPPORTED_ENTITY` | warning | skipped | DWF import | An unsupported DWF entity was skipped: a raster image an older ezdwf cannot decode, or a DWFx path painted with a picture that is not one upright tile over a rectangle. |
+| `DWF_UNSUPPORTED_ENTITY` | warning | skipped | DWF import | Unsupported DWF entities were skipped: a raster image an older ezdwf cannot decode, or a DWFx path painted with a picture that is not one upright tile over a rectangle. One diagnostic per entity kind; `details.count` is their number, without the entities whose conversion failed (each of those has a `DWF_ENTITY_CONVERSION_FAILED`). |
 | `DXF_BINARY_DETECTED` | info | detected | DXF import | The input carried the `AutoCAD Binary DXF` sentinel and was decoded from the binary group-code stream (`details.group_code_bytes` is 1 for R12, 2 for R13+). |
 | `DXF_CONSTRAINTS_OMITTED` | warning | skipped | DXF export | IR-only constraints were omitted. |
 | `DXF_DECODE_REPLACED` | warning | normalized | DXF import | Undecodable input bytes were replaced while decoding. |
@@ -128,7 +129,7 @@ entity/source identifiers and structured details.
 | `EXB_POLYLINE_3D_PROJECTED` | warning | projected | EXB import | 3D polylines whose stored vertices leave the XY plane were drawn through their XY coordinates, as CAXA shows them in the drawing; Z was left out (the stored vertices are in `metadata.exb.polyline_3d` with entity provenance). `details.count` is their number, `details.polylines` the number of all 3D polylines and `details.without_extent` the number without any extent in XY, which were skipped. Needs `ezexb` 0.3.5 or later. |
 | `EXB_POLYLINE_WIDTH_DROPPED` | warning | approximated | EXB import | A polyline had segment widths, which the IR polyline does not carry. |
 | `EXB_PRODUCT_BUILD_UNVERIFIED` | info | assumed | EXB import | The CAXA product build was not verified against a native sample; `ezexb` read the stored entities with the rules of its major version (`details.product_build`). |
-| `EXB_TEXT_ALIGNMENT_ASSUMED` | info | assumed | EXB import | Texts use an alignment code that was not verified against CAXA: 2 (top-right by the 3×3 grid) or an unknown code read as top-left. |
+| `EXB_TEXT_ALIGNMENT_ASSUMED` | info | assumed | EXB import | Texts were read as top-left without a verification against CAXA: they have an alignment code the importer does not know (0 to 11 are known), or several lines and a code on the baseline (9 to 11), a case verified only for attributes of code 9, which are not reported (details carry the count, the number of texts per unknown code in `codes` and, when there are any, per code with several lines in `several_lines`). |
 | `EXB_TEXT_ESCAPE_NORMALIZED` | info | normalized | EXB import | CAXA text escapes were rewritten: `%c` / `%d` / `%p` / `%x` as ⌀ ° ± ×, deviation (`\D…\|a;`, `\|b;`, `\|c;`) and fit (`\V…\|a;`) tolerances and stacks with a height code (`\S\H…;上^下;`) as DXF-style `\S上^下;` stacks; width factors and fonts for Latin and CJK characters (`\W0.8^0.7;`, `\W^0.8;`, `\fArial^SimSun\|\|;`) as DXF `\W` and `\f` codes (characters of one script in braces with their own code), and `\A3;` removed. `details.texts_with_script_codes` counts those texts. |
 | `EXB_TEXT_FIT_WIDTH_FACTOR` | info | approximated | EXB import | A fit-to-box text got a `width_factor` derived from its stored box width, since CAXA compresses the glyphs to the box. |
 | `EXB_TEXT_STYLE_UNRESOLVED` | warning | normalized | EXB import | Texts reference text style ids missing from the text style table; no style was assigned. |
@@ -178,7 +179,7 @@ entity/source identifiers and structured details.
 | `JWW_PEN_TABLE_PRESERVED` | info | preserved_metadata | JWW import | The printer pen table of the file (the line width Jw_cad prints each pen color with, `ezjww` >= 0.7.1) was kept under `header.metadata.jww.pens`; entities with pen width 0 take their width from it. `details.widths_in_mm` counts the pens whose width could be expressed in millimetres. |
 | `JWW_TEXT_HEIGHT_DEFAULTED` | warning | normalized | JWW / JWS import | A non-positive text height was replaced. |
 | `JWW_UNRESOLVED_BLOCK_REFERENCE` | warning | - | JWW / JWS import | A referenced JWW block was not resolved. |
-| `JWW_UNSUPPORTED_ENTITY` | warning | skipped | JWW / JWS import | An unsupported JWW entity was skipped. |
+| `JWW_UNSUPPORTED_ENTITY` | warning | skipped | JWW / JWS import | Unsupported JWW entities were skipped: one diagnostic per entity kind, and `details.count` is their number. |
 | `JWW_ZERO_BLOCK_SCALE_NORMALIZED` | warning | normalized | JWW / JWS import | A zero block scale was replaced. |
 | `JWW_ZERO_FLATNESS_NORMALIZED` | warning | normalized | JWW / JWS import | A zero ellipse flatness was replaced. |
 | `MI_ANNOTATION_FLATTENED` | warning | flattened | MI import | An MI annotation such as a leader was represented by simpler IR geometry while its source semantics remain in metadata. |
@@ -199,6 +200,7 @@ entity/source identifiers and structured details.
 | `PDF_POLYLINE_ARC_REFITTED` | info | normalized | PDF import | Evenly turning polyline runs that trace a circle were replaced by arcs or circles. |
 | `PDF_POINT_FROM_TINY_SHAPE` | info | normalized | PDF import | Closed shapes smaller than 0.1 mm (plotted point markers) were read as points. |
 | `PDF_FILL_AS_LINE` | info | normalized | PDF import | Thin filled rectangles were read as lines with the rectangle width as lineweight. |
+| `PDF_FLAT_FILL_AS_LINE` | info | normalized | PDF import | Filled outlines without area (two points) were read as hairlines, the way a fill without area is painted; `details.count` is their number. |
 | `PDF_HATCH_FLATTENED` | warning | approximated | PDF import | Curved boundaries of filled shapes were flattened into polygon hatch loops. |
 | `PDF_TEXT_AS_OUTLINES` | warning | flattened | PDF import | Many small filled curve shapes look like text converted to outlines; they stay hatches. |
 | `PDF_CLIP_APPROXIMATED` | warning | approximated | PDF import | Entities crossing a non-rectangular clip were kept whole. |
@@ -224,7 +226,7 @@ entity/source identifiers and structured details.
 | `SXF_PARTIAL_DRAWING_AMBIGUOUS` | warning | flattened | SXF import | Entities of a compound figure placed in several partial drawings were left without a partial drawing. |
 | `SXF_PARTIAL_DRAWING_FLATTENED` | info | flattened | SXF import | Partial drawings were flattened to sheet coordinates; their placements are kept in `header.metadata.sxf.partial_drawings` and each entity names its partial drawing in `metadata.sxf.partial_drawing`. |
 | `SXF_PRIMITIVE_CONVERSION_FAILED` | error | skipped | SXF import | A malformed SXF primitive was skipped. |
-| `SXF_PRIMITIVE_SKIPPED` | warning | skipped | SXF import | An unsupported SXF primitive was skipped. |
+| `SXF_PRIMITIVE_SKIPPED` | warning | skipped | SXF import | Unsupported SXF primitives were skipped: one diagnostic per primitive kind, and `details.count` is their number. |
 
 ## Python access
 

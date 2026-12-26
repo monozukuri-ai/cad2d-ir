@@ -905,6 +905,7 @@ def _append_summary_diagnostics(context: _ConversionContext) -> None:
                     message=f"Skipped {count} SXF {source_kind} primitives.",
                     source_kind=source_kind,
                     action="skipped",
+                    details={"count": count},
                 )
             )
     if context.partials:

@@ -292,14 +292,20 @@ def test_jww_solid_is_filled_through_its_corners_in_file_order() -> None:
 
 def test_jww_document_to_ir_leniently_skips_unknown_entities() -> None:
     source = _document()
-    source["entities"] = [{"type": "FUTURE_ENTITY", "base": _base()}]
-    source["entity_counts"] = {"FUTURE_ENTITY": 1}
+    source["entities"] = [{"type": "FUTURE_ENTITY", "base": _base()} for _ in range(3)]
+    source["entity_counts"] = {"FUTURE_ENTITY": 3}
 
     result = jww_document_to_ir(source, options=ImportOptions(strict=False))
 
     assert result.document["entities"] == []
-    assert result.statistics["skipped_entity_counts"] == {"FUTURE_ENTITY": 1}
-    assert result.diagnostics[0].code == "JWW_UNSUPPORTED_ENTITY"
+    assert result.statistics["skipped_entity_counts"] == {"FUTURE_ENTITY": 3}
+    # one diagnostic for the kind, with the number of entities
+    (diagnostic,) = result.diagnostics
+    assert diagnostic.code == "JWW_UNSUPPORTED_ENTITY"
+    assert (diagnostic.source_kind, diagnostic.details) == (
+        "FUTURE_ENTITY",
+        {"count": 3},
+    )
 
 
 def test_jww_internal_setting_text_is_preserved_as_metadata_not_geometry() -> None:

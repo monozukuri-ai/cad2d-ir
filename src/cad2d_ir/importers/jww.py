@@ -1428,6 +1428,7 @@ def _append_summary_diagnostics(
                     message=f"Skipped {count} unsupported {context.label} {source_kind} entities.",
                     source_kind=source_kind,
                     action="skipped",
+                    details={"count": count},
                 )
             )
     for source_kind, count in sorted(context.approximation_counts.items()):

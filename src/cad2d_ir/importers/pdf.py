@@ -1050,16 +1050,35 @@ def _fill_entities(
     common: dict[str, Any],
     fill_color: str | None,
     context: _Context,
+    *,
+    stroked: bool = False,
 ) -> list[dict[str, Any]]:
     loops: list[list[Point]] = []
+    flat: list[dict[str, Any]] = []
     curved = False
     for sp in subpaths:
         points, sp_curved = _loop_points(sp, FLATTEN_TOLERANCE_MM)
         curved = curved or sp_curved
         if len(points) >= 3:
             loops.append(points)
+        elif len(points) == 2 and not stroked:
+            # A fill without area paints the pixels its boundary passes through:
+            # a line one pixel wide (ISO 32000-1, 10.6.4). When the path is also
+            # stroked, the stroke already is that line.
+            context.note("flat_fill_as_line")
+            line = {
+                **common,
+                "id": context.allocate_id(),
+                "kind": "LINE",
+                "p1": [points[0][0], points[0][1]],
+                "p2": [points[1][0], points[1][1]],
+                "lineweight_mm": 0.0,
+            }
+            if fill_color is not None:
+                line["color"] = fill_color
+            flat.append(line)
     if not loops:
-        return []
+        return flat
     if len(loops) == 1 and not curved:
         thin = _thin_rectangle_line(loops[0])
         if thin is not None:
@@ -1075,7 +1094,7 @@ def _fill_entities(
             }
             if fill_color is not None:
                 entity["color"] = fill_color
-            return [entity]
+            return [entity, *flat]
     xs = [p[0] for loop in loops for p in loop]
     ys = [p[1] for loop in loops for p in loop]
     if curved:
@@ -1095,7 +1114,7 @@ def _fill_entities(
     }
     if fill_color is not None:
         entity["color"] = fill_color
-    return [entity]
+    return [entity, *flat]
 
 
 # ------------------------------------------------------------------------ clips
@@ -1821,6 +1840,7 @@ def _convert_path(
                 common,
                 _color_hex(_rgba(raw, raw.FPDFPageObj_GetFillColor, obj)),
                 context,
+                stroked=stroke,
             )
         )
     clip = _clip_of(raw, obj, chain, frame)
@@ -2349,6 +2369,7 @@ def pdf_document_to_ir(
         "polyline_arc_refits": context.counts["polyline_arc_refits"],
         "splines": context.counts["splines"],
         "fill_as_line": context.counts["fill_as_line"],
+        "flat_fill_as_line": context.counts["flat_fill_as_line"],
         "points_from_tiny_shapes": context.counts["points_from_tiny_shapes"],
         "text_runs": context.counts["text_runs"],
         "dashed_lines_rebuilt": context.counts["dashed_lines_rebuilt"],
@@ -2466,6 +2487,15 @@ def _append_diagnostics(
             message=f"Read {counts['fill_as_line']} thin filled rectangle(s) as lines with the rectangle width as lineweight.",
             action="normalized",
             details={"count": counts["fill_as_line"]},
+        )
+    if counts["flat_fill_as_line"]:
+        _diagnose(
+            context,
+            code="PDF_FLAT_FILL_AS_LINE",
+            severity="info",
+            message=f"Read {counts['flat_fill_as_line']} filled outline(s) without area as hairlines.",
+            action="normalized",
+            details={"count": counts["flat_fill_as_line"]},
         )
     if counts["hatch_curves_flattened"]:
         _diagnose(

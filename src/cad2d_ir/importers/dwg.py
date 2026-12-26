@@ -2411,6 +2411,7 @@ def _append_summary_diagnostics(context: _ConversionContext) -> None:
                     message=f"Skipped {count} unsupported DWG {source_kind} entities.",
                     source_kind=source_kind,
                     action="skipped",
+                    details={"count": count},
                 )
             )
     for source_kind, count in sorted(context.approximation_counts.items()):

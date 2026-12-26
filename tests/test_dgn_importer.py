@@ -513,3 +513,139 @@ def test_dgn_bytes_that_merely_start_with_ff_fe_stay_on_the_code_page_path() -> 
     assert _utf16_text(b"\xff\xfe") == ""
     assert _utf16_text(b"\xfe\xff" + "Plan".encode("utf-16-be")) == "Plan"
     assert _utf16_text(b"plain") is None
+
+
+def _unsupported(
+    index: int,
+    element_type: int,
+    *,
+    parent_index: int | None = None,
+    deleted: bool = False,
+) -> SimpleNamespace:
+    record = _record(index, element_type)
+    record.deleted = deleted
+    return SimpleNamespace(
+        kind="UNSUPPORTED",
+        record=record,
+        common_header=object(),
+        parent_index=parent_index,
+    )
+
+
+def _drawing_in_file_order(
+    entities: tuple[Any, ...],
+    children: dict[int, tuple[Any, ...]],
+    elements: tuple[Any, ...],
+) -> _Drawing:
+    """A drawing whose ``elements`` are indexed as the reader's are: by record."""
+
+    drawing = _Drawing(entities, children)
+    drawing.elements = elements
+    drawing.unsupported_elements = tuple(
+        element for element in elements if getattr(element, "kind", "") == "UNSUPPORTED"
+    )
+    return drawing
+
+
+def test_dgn_deleted_records_are_not_part_of_the_drawing() -> None:
+    kept = _entity("LINE", 0, 3, start_master=(0.0, 0.0), end_master=(1.0, 0.0))
+    deleted = _entity("LINE", 1, 3, start_master=(0.0, 1.0), end_master=(1.0, 1.0))
+    deleted.record.deleted = True
+    deleted_dimension = _unsupported(2, 33, deleted=True)
+    drawing = _drawing_in_file_order(
+        (kept, deleted), {}, (kept, deleted, deleted_dimension)
+    )
+
+    result = dgn_drawing_to_ir(drawing)
+
+    assert [entity["kind"] for entity in result.document["entities"]] == ["LINE"]
+    assert result.diagnostics == []
+    assert result.statistics["skipped_entities"] == 0
+    assert result.statistics["skipped_entity_counts"] == {}
+    assert result.statistics["deleted_elements"] == 2
+
+
+def test_dgn_summary_counts_each_undrawn_element_once() -> None:
+    # 0: a cell that holds a line (1) and a 3D solid the reader keeps raw (2)
+    cell_line = _entity(
+        "LINE", 1, 3, parent_index=0, start_master=(0.0, 0.0), end_master=(1.0, 0.0)
+    )
+    solid_in_cell = _unsupported(2, 19, parent_index=0)
+    cell = _entity(
+        "CELL",
+        0,
+        2,
+        name="PART",
+        cell_class=0,
+        origin_master=(0.0, 0.0),
+        transform=((1.0, 0.0), (0.0, 1.0)),
+    )
+    # 3: a raster image kept raw, with two scan-line records (4, 5) as its parts
+    raster = _unsupported(3, 87)
+    scan_lines = (
+        _unsupported(4, 88, parent_index=3),
+        _unsupported(5, 88, parent_index=3),
+    )
+    # 6, 7: two dimensions; 8: a B-spline knot record; 9: a shared cell definition
+    dimensions = (_unsupported(6, 33), _unsupported(7, 33))
+    knot = _unsupported(8, 26)
+    definition = _unsupported(9, 34)
+    drawing = _drawing_in_file_order(
+        (cell,),
+        {0: (cell_line, solid_in_cell)},
+        (
+            cell,
+            cell_line,
+            solid_in_cell,
+            raster,
+            *scan_lines,
+            *dimensions,
+            knot,
+            definition,
+        ),
+    )
+
+    result = dgn_drawing_to_ir(drawing)
+
+    summary = {
+        diagnostic.source_kind: diagnostic.details["count"]
+        for diagnostic in result.diagnostics
+        if diagnostic.code == "DGN_UNSUPPORTED_ENTITY"
+    }
+    assert summary == {"TYPE_19": 1, "TYPE_33": 2, "TYPE_87": 1}
+    assert result.statistics["skipped_entities"] == 4
+    assert result.statistics["skipped_entity_counts"] == summary
+    assert result.statistics["deleted_elements"] == 0
+
+
+def test_dgn_summary_leaves_out_what_has_a_diagnostic_of_its_own() -> None:
+    broken = _entity("LINE", 0, 3)  # no end points: its conversion fails
+    dangling = _entity(
+        "SHARED_CELL_INSTANCE",
+        1,
+        35,
+        name="MISSING",
+        origin_master=(0.0, 0.0),
+        transform=((1.0, 0.0), (0.0, 1.0)),
+    )
+    dimension = _unsupported(2, 33)
+    drawing = _drawing_in_file_order(
+        (broken, dangling), {}, (broken, dangling, dimension)
+    )
+
+    result = dgn_drawing_to_ir(drawing, options=ImportOptions(strict=False))
+
+    codes = [
+        (diagnostic.code, diagnostic.source_kind) for diagnostic in result.diagnostics
+    ]
+    assert sorted(codes) == [
+        ("DGN_ENTITY_CONVERSION_FAILED", "LINE"),
+        ("DGN_SHARED_CELL_UNRESOLVED", "SHARED_CELL_INSTANCE"),
+        ("DGN_UNSUPPORTED_ENTITY", "TYPE_33"),
+    ]
+    # The statistics still hold every entity that was not converted.
+    assert result.statistics["skipped_entity_counts"] == {
+        "LINE": 1,
+        "SHARED_CELL_INSTANCE": 1,
+        "TYPE_33": 1,
+    }

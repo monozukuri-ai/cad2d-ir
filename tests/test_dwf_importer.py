@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import base64
+import math
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from cad2d_ir.importers import dwf as dwf_importer
 from cad2d_ir.importers.dwf import dwf_drawing_to_ir
 from cad2d_ir.schema import validate_ir
 
@@ -313,6 +315,56 @@ def test_dwf_mixed_sheet_units_are_preserved_and_diagnosed() -> None:
     }
 
 
+def test_dwf_summary_leaves_out_entities_whose_conversion_failed() -> None:
+    from cad2d_ir.importers.base import ImportOptions
+
+    def picture(index: int) -> SimpleNamespace:
+        # Not a picture this importer can keep: skipped as unsupported.
+        return _entity(
+            "IMAGE",
+            index,
+            image=SimpleNamespace(
+                format="PNG",
+                identifier=index,
+                columns=2,
+                rows=3,
+                min=_point(0, 0),
+                max=_point(2, 3),
+                color_map=(),
+                data=b"png",
+            ),
+        )
+
+    broken_line = _entity("LINE", 1, points=(_point(0, 0),))
+    broken_picture = _entity("IMAGE", 2, image=None)
+    drawing = SimpleNamespace(
+        sheets=(_sheet((broken_line, broken_picture, picture(3), picture(4))),),
+        diagnostics=(),
+    )
+
+    result = dwf_drawing_to_ir(drawing, options=ImportOptions(strict=False))
+
+    failed = [
+        diagnostic.source_kind
+        for diagnostic in result.diagnostics
+        if diagnostic.code == "DWF_ENTITY_CONVERSION_FAILED"
+    ]
+    assert sorted(failed) == ["IMAGE", "LINE"]
+    # Each failed entity has its own diagnostic. The summary counts the two
+    # unsupported pictures only, and its sample sources are those two.
+    (summary,) = [
+        diagnostic
+        for diagnostic in result.diagnostics
+        if diagnostic.code == "DWF_UNSUPPORTED_ENTITY"
+    ]
+    assert summary.source_kind == "IMAGE"
+    assert summary.details["count"] == 2
+    assert [source["entity_index"] for source in summary.details["sources"]] == [3, 4]
+    assert "sources_truncated" not in summary.details
+    # The statistics still hold every entity that was not converted.
+    assert result.statistics["skipped_entity_counts"] == {"IMAGE": 3, "LINE": 1}
+
+
 def _hatch_loops_of(points: tuple[tuple[float, float], ...]) -> list[list[list[float]]]:
     entity = _entity(
         "POLYTRIANGLE",
@@ -581,7 +633,8 @@ def test_dwfx_path_that_paints_nothing_is_ignored_not_skipped(
 def test_dwfx_fill_that_is_not_one_colour_is_not_painted_in_the_layer_colour(
     stroke: bool,
 ) -> None:
-    # a gradient or a pattern brush: ``fill`` is set and there is no fill colour
+    # a pattern brush, or a gradient without stops: ``fill`` is set and there is
+    # no fill colour
     style = _paint(stroke=stroke, fill=False)
     style.fill = True
     style.fill_brush = SimpleNamespace(kind="linear", gradient_stops=())
@@ -597,6 +650,308 @@ def test_dwfx_fill_that_is_not_one_colour_is_not_painted_in_the_layer_colour(
         assert [diagnostic.code for diagnostic in result.diagnostics] == [
             "DWF_UNSUPPORTED_ENTITY"
         ]
+
+
+def _gradient(
+    *stops: tuple[float, tuple[int, ...] | None], opacity: float = 1.0, **where: Any
+) -> Any:
+    return SimpleNamespace(
+        kind=where.pop("kind", "linear_gradient"),
+        spread_method=where.pop("spread", "Pad"),
+        opacity=opacity,
+        gradient_stops=tuple(
+            SimpleNamespace(offset=offset, color=color) for offset, color in stops
+        ),
+        **where,
+    )
+
+
+def _gradient_result(brush: Any, *, stroke: bool = False, points: Any = _SQUARE) -> Any:
+    style = _paint(stroke=stroke, fill=False)
+    style.fill = True
+    style.fill_brush = brush
+    return _path_result(_figure(points, closed=True), style=style)
+
+
+_RED_TO_BLUE = ((0.0, (255, 0, 0, 255)), (1.0, (0, 0, 255, 255)))
+_BLACK_TO_WHITE = ((0.0, (0, 0, 0, 255)), (1.0, (255, 255, 255, 255)))
+
+
+@pytest.mark.parametrize(
+    ("brush", "color"),
+    [
+        # two opaque stops: the colour half way
+        (_gradient(*_RED_TO_BLUE), "#800080"),
+        # a ramp that fades out keeps its colour and half its opacity
+        (
+            _gradient((0.0, (184, 202, 216, 255)), (1.0, (184, 202, 216, 0))),
+            "#B8CAD880",
+        ),
+        # colours count by their opacity: the transparent end adds no blue
+        (_gradient((0.0, (255, 0, 0, 255)), (1.0, (0, 0, 255, 0))), "#AA005580"),
+        # the colour before the first and after the last stop is that stop's
+        (_gradient((0.5, (0, 0, 0, 255)), (0.5, (255, 255, 255, 255))), "#808080"),
+        (_gradient((1.0, (10, 20, 30, 255))), "#0A141E"),
+        # the opacity of the brush
+        (_gradient((0.0, (10, 20, 30, 255)), opacity=0.5), "#0A141E80"),
+        # a stop without a readable colour is left out
+        (_gradient((0.0, None), (1.0, (10, 20, 30, 255))), "#0A141E"),
+    ],
+)
+def test_dwfx_gradient_that_does_not_say_where_it_lies_takes_the_mean_of_its_axis(
+    brush: Any, color: str
+) -> None:
+    result = _gradient_result(brush)
+
+    (area,) = result.document["entities"]
+    assert (area["kind"], area["solid"]) == ("HATCH", True)
+    assert area["color"] == color
+    assert area["metadata"]["dwf"]["fill_gradient"]["kind"] == "linear_gradient"
+    assert result.statistics["flattened_gradient_fills"] == 1
+    assert result.statistics["skipped_entities"] == 0
+    (diagnostic,) = result.diagnostics
+    assert (diagnostic.code, diagnostic.severity, diagnostic.action) == (
+        "DWF_GRADIENT_FILL_FLATTENED",
+        "warning",
+        "flattened",
+    )
+    assert (diagnostic.source_kind, diagnostic.details) == ("PATH", {"count": 1})
+    validate_ir(result.document, strict_jsonschema=True)
+
+
+_TRIANGLE = ((0.0, 0.0), (10.0, 0.0), (0.0, 10.0))
+# an L whose fan of triangles, from its first point, leaves the figure
+_CONCAVE = (
+    (10.0, 0.0),
+    (10.0, 5.0),
+    (5.0, 5.0),
+    (5.0, 10.0),
+    (0.0, 10.0),
+    (0.0, 0.0),
+)
+
+
+def _along_x(*stops: Any, start: float = 0.0, end: float = 10.0, **where: Any) -> Any:
+    return _gradient(*stops, start_point=(start, 0.0), end_point=(end, 0.0), **where)
+
+
+@pytest.mark.parametrize(
+    ("brush", "points", "color"),
+    [
+        # a third of the way along the ramp: where the triangle's centre is
+        (_along_x(*_RED_TO_BLUE), _TRIANGLE, "#AA0055"),
+        # more of a triangle lies at its base, where the ramp is still opaque
+        (
+            _along_x((0.0, (184, 202, 216, 255)), (1.0, (184, 202, 216, 0))),
+            _TRIANGLE,
+            "#B8CAD8AA",
+        ),
+        # a gradient longer than the figure: only the part over the figure
+        (_along_x(*_RED_TO_BLUE, start=-10.0, end=30.0), _SQUARE, "#9F0060"),
+        # the mean over a concave figure is the ramp at its centre of area
+        (_along_x(*_BLACK_TO_WHITE), _CONCAVE, "#6A6A6A"),
+    ],
+)
+def test_dwfx_gradient_fill_is_painted_in_its_mean_colour_over_the_figure(
+    brush: Any, points: Any, color: str
+) -> None:
+    (area,) = _gradient_result(brush, points=points).document["entities"]
+
+    assert area["color"] == color
+
+
+def test_dwfx_gradient_at_an_angle_is_taken_along_its_own_axis() -> None:
+    brush = _gradient(*_BLACK_TO_WHITE, start_point=(0.0, 0.0), end_point=(10.0, 10.0))
+    (area,) = _gradient_result(brush, points=_SQUARE).document["entities"]
+
+    # half way: the mean over the square is the grey of its other diagonal
+    assert _channels(area["color"]) == pytest.approx([127.5] * 3, abs=0.6)
+
+
+def _channels(color: str) -> list[int]:
+    return [int(color[index : index + 2], 16) for index in range(1, len(color), 2)]
+
+
+def test_dwfx_gradient_whose_colour_and_opacity_both_change_is_averaged_finely() -> (
+    None
+):
+    # red and opaque at the left, blue and transparent at the right: by their
+    # opacity the red counts twice as much, and half the paint is there
+    brush = _along_x((0.0, (255, 0, 0, 255)), (1.0, (0, 0, 255, 0)))
+    (area,) = _gradient_result(brush).document["entities"]
+
+    assert _channels(area["color"]) == pytest.approx([170, 0, 85, 128], abs=2)
+
+
+def test_dwfx_radial_gradient_is_averaged_over_a_large_figure() -> None:
+    # an ellipse that touches the sides of the rectangle it paints: black at
+    # its centre, white on it and in the corners beyond it
+    brush = _gradient(
+        *_BLACK_TO_WHITE,
+        kind="radial_gradient",
+        center=(100.0, 50.0),
+        gradient_origin=(100.0, 50.0),
+        x_axis=(100.0, 0.0),
+        y_axis=(0.0, 50.0),
+    )
+    rectangle = ((0.0, 0.0), (200.0, 0.0), (200.0, 100.0), (0.0, 100.0))
+    (area,) = _gradient_result(brush, points=rectangle).document["entities"]
+
+    # two thirds of white inside the ellipse (pi / 4 of the area), white outside
+    expected = 255.0 * (math.pi / 4.0 * 2.0 / 3.0 + (1.0 - math.pi / 4.0))
+    assert _channels(area["color"]) == pytest.approx([expected] * 3, abs=4)
+
+
+def test_dwfx_gradient_fill_of_a_self_crossing_figure_stays_in_the_gradient() -> None:
+    # a bow tie whose two lobes nearly cancel out when counted by their signed
+    # area: the mean is taken over both lobes
+    bow_tie = ((0.0, 0.0), (10.0, 10.0), (10.0, 0.0), (0.0, 9.9))
+    brush = _along_x(*_BLACK_TO_WHITE)
+    (area,) = _gradient_result(brush, points=bow_tie).document["entities"]
+
+    grey = int(area["color"][1:3], 16)
+    assert area["color"] == f"#{grey:02X}{grey:02X}{grey:02X}"
+    assert 96 <= grey <= 160
+    # lobes that cancel out exactly
+    exact = ((0.0, 0.0), (10.0, 10.0), (10.0, 0.0), (0.0, 10.0))
+    (area,) = _gradient_result(brush, points=exact).document["entities"]
+    assert _channels(area["color"]) == pytest.approx([127.5] * 3, abs=0.6)
+
+
+_BESIDE = ((12.0, 0.0), (16.0, 0.0), (16.0, 4.0), (12.0, 4.0))
+
+
+@pytest.mark.parametrize(
+    ("spread", "color"),
+    [("Pad", "#0000FF"), ("Repeat", "#990066"), ("Reflect", "#660099")],
+)
+def test_dwfx_gradient_fill_beside_its_gradient_follows_the_spread_method(
+    spread: str, color: str
+) -> None:
+    brush = _along_x(*_RED_TO_BLUE, spread=spread)
+    (area,) = _gradient_result(brush, points=_BESIDE).document["entities"]
+
+    assert area["color"] == color
+
+
+def test_dwfx_radial_gradient_is_taken_from_its_origin_to_its_ellipse() -> None:
+    brush = _gradient(
+        *_BLACK_TO_WHITE,
+        kind="radial_gradient",
+        center=(0.0, 0.0),
+        gradient_origin=(5.0, 0.0),
+        x_axis=(10.0, 0.0),
+        y_axis=(0.0, 20.0),
+    )
+    offset = dwf_importer._gradient_offset(brush)
+
+    assert offset is not None
+    assert offset(5.0, 0.0) == 0.0  # the origin
+    assert offset(10.0, 0.0) == pytest.approx(1.0)  # on the ellipse
+    assert offset(-10.0, 0.0) == pytest.approx(1.0)
+    assert offset(0.0, 20.0) == pytest.approx(1.0)
+    assert offset(7.5, 0.0) == pytest.approx(0.5)  # half way to it
+    assert offset(-2.5, 0.0) == pytest.approx(0.5)
+    assert offset(15.0, 0.0) == pytest.approx(2.0)  # beyond it
+
+    # a small square half way between the origin and the ellipse
+    square = ((7.0, -0.5), (8.0, -0.5), (8.0, 0.5), (7.0, 0.5))
+    (area,) = _gradient_result(brush, points=square).document["entities"]
+    grey = int(area["color"][1:3], 16)
+    assert area["color"] == f"#{grey:02X}{grey:02X}{grey:02X}"
+    assert grey == pytest.approx(128, abs=3)
+
+
+@pytest.mark.parametrize(
+    "where",
+    [
+        {"start_point": (3.0, 3.0), "end_point": (3.0, 3.0)},  # no length
+        {"start_point": None, "end_point": (3.0, 3.0)},
+        {
+            "kind": "radial_gradient",
+            "center": (0.0, 0.0),
+            "gradient_origin": (30.0, 0.0),  # outside the ellipse
+            "x_axis": (10.0, 0.0),
+            "y_axis": (0.0, 10.0),
+        },
+        {
+            "kind": "radial_gradient",
+            "center": (0.0, 0.0),
+            "gradient_origin": (0.0, 0.0),
+            "x_axis": (10.0, 0.0),
+            "y_axis": (20.0, 0.0),  # an ellipse without area
+        },
+    ],
+)
+def test_dwfx_gradient_with_unusable_geometry_takes_the_mean_of_its_axis(
+    where: dict[str, Any],
+) -> None:
+    brush = _gradient(*_RED_TO_BLUE, **where)
+    (area,) = _gradient_result(brush, points=_TRIANGLE).document["entities"]
+
+    assert area["color"] == "#800080"
+
+
+def test_dwfx_gradient_keeps_itself_in_the_metadata() -> None:
+    brush = _along_x((0.0, (255, 0, 0, 255)), (1.0, (0, 0, 255, 128)))
+    (area,) = _gradient_result(brush).document["entities"]
+
+    assert area["metadata"]["dwf"]["fill_gradient"] == {
+        "kind": "linear_gradient",
+        "spread_method": "Pad",
+        "stops": [[0.0, [255, 0, 0, 255]], [1.0, [0, 0, 255, 128]]],
+        "start_point": [0.0, 0.0],
+        "end_point": [10.0, 0.0],
+    }
+
+
+def test_dwfx_gradient_fills_of_one_drawing_do_not_share_their_metadata() -> None:
+    first = _along_x(*_RED_TO_BLUE)
+    second = _along_x(*_BLACK_TO_WHITE)
+    paths = []
+    for index, brush in enumerate((first, second), start=1):
+        style = _paint(stroke=False, fill=False)
+        style.fill = True
+        style.fill_brush = brush
+        figure = _figure(_SQUARE, closed=True)
+        paths.append(_entity("PATH", index, path=(figure,), style=style))
+    result = dwf_drawing_to_ir(
+        SimpleNamespace(sheets=(_sheet(tuple(paths)),), diagnostics=())
+    )
+
+    one, other = result.document["entities"]
+    assert one["metadata"]["dwf"]["fill_gradient"]["stops"][1][1] == [0, 0, 255, 255]
+    assert other["metadata"]["dwf"]["fill_gradient"]["stops"][1][1] == [
+        255,
+        255,
+        255,
+        255,
+    ]
+    assert result.statistics["flattened_gradient_fills"] == 2
+    (diagnostic,) = result.diagnostics
+    assert diagnostic.details == {"count": 2}
+
+
+@pytest.mark.parametrize("stroke", [False, True])
+def test_dwfx_gradient_of_transparent_stops_paints_nothing(stroke: bool) -> None:
+    brush = _gradient((0.0, (255, 0, 0, 0)), (1.0, (0, 0, 255, 0)))
+    result = _gradient_result(brush, stroke=stroke)
+
+    kinds = [entity["kind"] for entity in result.document["entities"]]
+    assert kinds == (["LWPOLYLINE"] if stroke else [])
+    assert result.statistics["flattened_gradient_fills"] == 0
+    assert result.statistics["skipped_entities"] == 0
+    assert result.statistics["unpainted_paths"] == (0 if stroke else 1)
+
+
+def test_dwfx_gradient_without_a_readable_colour_is_skipped() -> None:
+    result = _gradient_result(_gradient((0.0, None), (1.0, None)))
+
+    assert result.document["entities"] == []
+    assert result.statistics["skipped_entity_counts"] == {"PATH": 1}
+    assert [diagnostic.code for diagnostic in result.diagnostics] == [
+        "DWF_UNSUPPORTED_ENTITY"
+    ]
 
 
 def test_path_of_a_style_that_does_not_say_how_it_paints_converts_as_before() -> None:

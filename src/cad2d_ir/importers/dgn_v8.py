@@ -26,6 +26,11 @@ from cad2d_ir.schema import validate_ir
 
 _EPSILON = 1.0e-12
 _COMPLEX_KINDS = {"COMPLEX_CHAIN", "COMPLEX_SHAPE"}
+# The kinds of an element the reader keeps as raw bytes.
+_UNKNOWN_KINDS = {"UNKNOWN", "UNKNOWN_COMPLEX"}
+# Records that draw nothing by themselves: the pole, boundary, knot and weight
+# records that belong to the B-spline header before them.
+_SUPPORT_ELEMENT_TYPES = frozenset({21, 25, 26, 28})
 # V8 keeps the V7-compatible justification table (left/center/right columns
 # including the margin variants, by top/center/bottom rows) and appends the
 # descender codes 15..17. The stored V8 text origin is the justification-
@@ -64,6 +69,10 @@ class _V8ConversionContext:
     text_styles: dict[str, dict[str, Any]] = field(default_factory=dict)
     blocks: dict[str, dict[str, Any]] = field(default_factory=dict)
     skipped_counts: Counter[str] = field(default_factory=Counter)
+    # The skipped elements that have a diagnostic of their own (a conversion
+    # that failed). The summary of unsupported elements does not count them a
+    # second time.
+    reported_counts: Counter[str] = field(default_factory=Counter)
     shared_cell_counts: Counter[str] = field(default_factory=Counter)
     approximation_counts: Counter[str] = field(default_factory=Counter)
     flattened_counts: Counter[str] = field(default_factory=Counter)
@@ -272,6 +281,7 @@ def _convert_element_safe(
                 f"Failed to convert DGN {source_kind} at element {source_id}: {exc}"
             ) from exc
         context.skipped_counts[source_kind] += 1
+        context.reported_counts[source_kind] += 1
         context.diagnostics.append(
             ImportDiagnostic(
                 code="DGN_ENTITY_CONVERSION_FAILED",
@@ -365,7 +375,15 @@ def _convert_element(
         context.flattened_counts[kind] += 1
         return _convert_sequence(context.model.children(element), context)
 
-    context.skipped_counts[kind] += 1
+    if kind == "TEXT_NODE":
+        # A node inside a cell draws nothing itself: its texts are entities of
+        # the model (V8Model.entities) and are converted there.
+        return []
+
+    if kind not in _UNKNOWN_KINDS:
+        # An element the reader did not decode is counted once, under its
+        # element type, by _collect_unknown_elements.
+        context.skipped_counts[kind] += 1
     return []
 
 
@@ -649,13 +667,36 @@ def _apply_level_table(document: Any, context: _V8ConversionContext) -> None:
 
 
 def _collect_unknown_elements(context: _V8ConversionContext) -> None:
+    """Count the elements the reader did not decode, once each.
+
+    Left out: the support records of a B-spline, and the parts of a complex
+    element that is not decoded either (its header is the one element that is
+    counted: a raster image is one element, not one per scan line).
+    """
+    elements = getattr(context.model, "elements", ())
     for element in getattr(context.model, "unknown_elements", ()):
         element_type = getattr(getattr(element, "raw", None), "element_type", None)
+        if element_type in _SUPPORT_ELEMENT_TYPES:
+            continue
+        parent = _element_at(elements, getattr(element, "parent_index", None))
+        if parent is not None and str(getattr(parent, "kind", "")) in _UNKNOWN_KINDS:
+            continue
         context.skipped_counts[f"TYPE_{element_type or 'UNKNOWN'}"] += 1
 
 
+def _element_at(elements: Any, index: Any) -> Any | None:
+    if isinstance(index, bool) or not isinstance(index, int):
+        return None
+    if not 0 <= index < len(elements):
+        return None
+    return elements[index]
+
+
 def _append_summary_diagnostics(context: _V8ConversionContext) -> None:
-    for kind, count in sorted(context.skipped_counts.items()):
+    for kind, skipped in sorted(context.skipped_counts.items()):
+        count = skipped - context.reported_counts.get(kind, 0)
+        if count <= 0:
+            continue
         context.diagnostics.append(
             ImportDiagnostic(
                 code="DGN_UNSUPPORTED_ENTITY",

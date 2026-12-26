@@ -223,6 +223,49 @@ def test_fills_become_hatches_or_thick_lines(tmp_path: Path) -> None:
     assert {"PDF_FILL_AS_LINE", "PDF_HATCH_FLATTENED"} <= _codes(result)
 
 
+def test_fills_without_area_become_hairlines(tmp_path: Path) -> None:
+    # A fill without area paints its boundary one pixel wide (ISO 32000-1, 10.6.4)
+    content = (
+        # a rectangle without height, a closed line and an open line, filled
+        b"q 1 0 0 rg 100 100 200 0 re f Q\n"
+        b"q 0 1 0 rg 100 200 m 300 200 l h f Q\n"
+        b"q 0 0 1 rg 100 300 m 300 300 l f Q\n"
+        # a point paints at most one pixel: left out
+        b"q 0 0 0 rg 100 400 m 100 400 l h f Q\n"
+        # filled and stroked: the stroke is the line
+        b"q 0 0 1 rg 1 0 0 RG 2 w 100 500 m 300 500 l B Q\n"
+        # a real area and an outline without area in one path
+        b"q 0.5 g 400 100 100 100 re 400 300 m 500 300 l f Q\n"
+    )
+    result = _convert(tmp_path, content)
+
+    lines = _of(result, "LINE")
+    hairlines = [line for line in lines if line["lineweight_mm"] == 0.0]
+    assert [line["color"] for line in hairlines] == [
+        "#FF0000",
+        "#00FF00",
+        "#0000FF",
+        hairlines[3]["color"],
+    ]
+    assert hairlines[3]["color"] in ("#808080", "#7F7F7F")
+    for line, y in zip(hairlines, (100, 200, 300, 300)):
+        assert line["p1"][1] == pytest.approx(y * MM, abs=1e-3)
+        assert line["p2"][1] == pytest.approx(y * MM, abs=1e-3)
+    assert sorted((hairlines[0]["p1"][0], hairlines[0]["p2"][0])) == pytest.approx(
+        [100 * MM, 300 * MM], abs=1e-3
+    )
+    # the stroked one keeps its stroke: red, 2 points wide, and no second line
+    (stroked,) = [line for line in lines if line["lineweight_mm"] > 0.0]
+    assert stroked["color"] == "#FF0000"
+    assert stroked["lineweight_mm"] == pytest.approx(2 * MM, abs=1e-4)
+    assert len(_of(result, "HATCH")) == 1
+    assert result.statistics["flat_fill_as_line"] == 4
+    (diagnostic,) = [d for d in result.diagnostics if d.code == "PDF_FLAT_FILL_AS_LINE"]
+    assert (diagnostic.severity, diagnostic.action) == ("info", "normalized")
+    assert diagnostic.details == {"count": 4}
+    validate_ir(result.document, strict_jsonschema=True)
+
+
 def test_forms_clips_and_optional_content_layers(tmp_path: Path) -> None:
     form = b"0 0 m 100 0 l 100 50 l 0 50 l S\n"
     content = (

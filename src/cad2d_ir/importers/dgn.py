@@ -27,9 +27,15 @@ from cad2d_ir.schema import validate_ir
 
 _EPSILON = 1.0e-12
 _COMPLEX_KINDS = {"COMPLEX_CHAIN", "COMPLEX_SHAPE", "TEXT_NODE"}
+# The kind of a record the reader keeps as raw bytes.
+_UNSUPPORTED_KIND = "UNSUPPORTED"
 _AUTO_TEXT_ENCODINGS = ("ascii", "cp932", "latin-1")
 # V7 control, group-data, tag, and application records are not drawables.
 _NON_GRAPHIC_ELEMENT_TYPES = frozenset({5, 8, 9, 10, 37, 66})
+# Records that draw nothing by themselves: the pole, boundary, knot and weight
+# records that belong to the B-spline header before them, and a shared cell
+# definition, which only its instances draw.
+_SUPPORT_ELEMENT_TYPES = frozenset({21, 25, 26, 28, 34})
 _UNIT_MAP = {
     '"': "inch",
     "'": "ft",
@@ -65,6 +71,10 @@ class _ConversionContext:
     # 共有セル名 -> (ブロック名, 定義ローカル原点のマスター座標)
     shared_cell_blocks: dict[str, tuple[str, list[float]]] = field(default_factory=dict)
     skipped_counts: Counter[str] = field(default_factory=Counter)
+    # The skipped entities that have a diagnostic of their own (a conversion
+    # that failed, a shared cell without a definition). The summary of
+    # unsupported elements does not count them a second time.
+    reported_counts: Counter[str] = field(default_factory=Counter)
     approximation_counts: Counter[str] = field(default_factory=Counter)
     flattened_counts: Counter[str] = field(default_factory=Counter)
     next_entity_number: int = 1
@@ -278,6 +288,9 @@ def dgn_drawing_to_ir(
         "converted_blocks": len(context.blocks),
         "skipped_entities": sum(context.skipped_counts.values()),
         "skipped_entity_counts": dict(sorted(context.skipped_counts.items())),
+        "deleted_elements": sum(
+            1 for element in getattr(drawing, "elements", ()) if _is_deleted(element)
+        ),
         "approximated_entities": sum(context.approximation_counts.values()),
         "flattened_complex_elements": sum(context.flattened_counts.values()),
     }
@@ -302,8 +315,9 @@ def _convert_entity_safe(
 ) -> list[dict[str, Any]]:
     source_kind = _kind(source_entity)
     source_id = _source_id(source_entity)
-    if bool(getattr(getattr(source_entity, "record", None), "deleted", False)):
-        context.skipped_counts[source_kind] += 1
+    if _is_deleted(source_entity):
+        # A deleted record stays in the file until the file is compressed. It is
+        # not part of the drawing, so it is neither converted nor skipped.
         return []
     try:
         return _convert_entity(source_entity, context)
@@ -313,6 +327,7 @@ def _convert_entity_safe(
                 f"Failed to convert DGN {source_kind} at record {source_id}: {exc}"
             ) from exc
         context.skipped_counts[source_kind] += 1
+        context.reported_counts[source_kind] += 1
         context.diagnostics.append(
             ImportDiagnostic(
                 code="DGN_ENTITY_CONVERSION_FAILED",
@@ -424,7 +439,10 @@ def _convert_entity(
         context.flattened_counts[kind] += 1
         return _convert_sequence(_children(context, source_entity), context)
 
-    context.skipped_counts[kind] += 1
+    if kind != _UNSUPPORTED_KIND:
+        # A record the reader did not decode is counted once, under its element
+        # type, by _collect_unsupported_graphics.
+        context.skipped_counts[kind] += 1
     return []
 
 
@@ -649,6 +667,7 @@ def _convert_shared_cell_instance(
     resolved = context.shared_cell_blocks.get(raw_name)
     if resolved is None:
         context.skipped_counts["SHARED_CELL_INSTANCE"] += 1
+        context.reported_counts["SHARED_CELL_INSTANCE"] += 1
         context.diagnostics.append(
             ImportDiagnostic(
                 code="DGN_SHARED_CELL_UNRESOLVED",
@@ -838,6 +857,13 @@ def _entity_common(source_entity: Any, context: _ConversionContext) -> dict[str,
 
 
 def _collect_unsupported_graphics(context: _ConversionContext) -> None:
+    """Count the drawable records the reader did not decode, once each.
+
+    Left out: records without a display header, deleted records, control and
+    support records, and the parts of a complex element that is not decoded
+    either (its header is the one element that is counted).
+    """
+    elements = getattr(context.drawing, "elements", ())
     for element in getattr(context.drawing, "unsupported_elements", ()):
         header = getattr(element, "common_header", None)
         record = getattr(element, "record", None)
@@ -846,13 +872,32 @@ def _collect_unsupported_graphics(context: _ConversionContext) -> None:
             header is None
             or bool(getattr(record, "deleted", False))
             or element_type in _NON_GRAPHIC_ELEMENT_TYPES
+            or element_type in _SUPPORT_ELEMENT_TYPES
         ):
+            continue
+        parent = _element_at(elements, getattr(element, "parent_index", None))
+        if parent is not None and _kind(parent) == _UNSUPPORTED_KIND:
             continue
         context.skipped_counts[f"TYPE_{element_type or 'UNKNOWN'}"] += 1
 
 
+def _element_at(elements: Sequence[Any], index: Any) -> Any | None:
+    if isinstance(index, bool) or not isinstance(index, int):
+        return None
+    if not 0 <= index < len(elements):
+        return None
+    return elements[index]
+
+
+def _is_deleted(source_entity: Any) -> bool:
+    return bool(getattr(getattr(source_entity, "record", None), "deleted", False))
+
+
 def _append_summary_diagnostics(context: _ConversionContext) -> None:
-    for kind, count in sorted(context.skipped_counts.items()):
+    for kind, skipped in sorted(context.skipped_counts.items()):
+        count = skipped - context.reported_counts.get(kind, 0)
+        if count <= 0:
+            continue
         context.diagnostics.append(
             ImportDiagnostic(
                 code="DGN_UNSUPPORTED_ENTITY",

@@ -408,6 +408,8 @@ def test_v8_strict_raises_and_lenient_skips_malformed_entities() -> None:
     )
     assert diagnostic.source_kind == "LINE"
     assert result.statistics["skipped_entity_counts"] == {"LINE": 1}
+    # The failed element has its own diagnostic; the summary does not count it again.
+    assert "DGN_UNSUPPORTED_ENTITY" not in {d.code for d in result.diagnostics}
 
 
 def test_v8_unknown_graphic_elements_are_counted_as_skipped() -> None:
@@ -418,6 +420,69 @@ def test_v8_unknown_graphic_elements_are_counted_as_skipped() -> None:
     result = dgn_v8_document_to_ir(_document(_Model((line,), unknown=(unknown,))))
 
     assert result.statistics["skipped_entity_counts"] == {"TYPE_106": 1}
+
+
+def test_v8_summary_counts_each_undrawn_element_once() -> None:
+    # 0: a cell that holds a text node (1, with its text 2) and a dimension the
+    # reader keeps raw (3)
+    cell = _element(
+        "CELL",
+        10,
+        2,
+        index=0,
+        origin=_point(0.0, 0.0),
+        transform=(1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
+    )
+    node = _element("TEXT_NODE", 11, 7, index=1, parent_index=0)
+    text = _element(
+        "TEXT",
+        12,
+        17,
+        index=2,
+        parent_index=1,
+        text="A",
+        text_bytes=b"A",
+        encoding="utf-8",
+        origin=_point(1.0, 2.0),
+        height_master=2.0,
+        width_master=1.5,
+        font_id=3,
+        justification=8,
+        rotation_degrees=0.0,
+        editable_fields=0,
+    )
+    dimension_in_cell = _element("UNKNOWN", 13, 33, index=3, parent_index=0)
+    # 4: a raster image kept raw, with two scan-line records (5, 6) as its parts
+    raster = _element("UNKNOWN_COMPLEX", 14, 87, index=4)
+    scan_lines = (
+        _element("UNKNOWN", 15, 88, index=5, parent_index=4),
+        _element("UNKNOWN", 16, 88, index=6, parent_index=4),
+    )
+    # 7: a B-spline knot record, which belongs to the curve before it
+    knot = _element("UNKNOWN", 17, 26, index=7)
+    unknown = (dimension_in_cell, raster, *scan_lines, knot)
+    # As the reader lists them: the texts of a node are entities of the model.
+    model = _Model(
+        (cell, text),
+        children={10: (node, dimension_in_cell)},
+        extra=(node,),
+        unknown=unknown,
+    )
+    model.elements = (cell, node, text, dimension_in_cell, raster, *scan_lines, knot)
+
+    result = dgn_v8_document_to_ir(_document(model))
+
+    assert [entity["kind"] for entity in result.document["entities"]] == [
+        "INSERT",
+        "TEXT",
+    ]
+    summary = {
+        diagnostic.source_kind: diagnostic.details["count"]
+        for diagnostic in result.diagnostics
+        if diagnostic.code == "DGN_UNSUPPORTED_ENTITY"
+    }
+    assert summary == {"TYPE_33": 1, "TYPE_87": 1}
+    assert result.statistics["skipped_entity_counts"] == summary
 
 
 def test_v8_document_without_models_is_rejected() -> None:

@@ -13,10 +13,13 @@ adapter maps them to IR without going through DXF:
   measured from the frame block placed in the space (``EXB_PAPER_DETECTED``),
   both in ``header.metadata.exb``;
 * text height is the stored height times the text's drawing scale, the
-  alignment code is read on a 3×3 grid (0 top-left … 4 centre … 8
-  bottom-right; all but 2 were verified against the CAXA viewer), CAXA's ``%c`` / ``%d`` /
-  ``%p`` / ``%x`` symbols become Unicode and its deviation and fit tolerance
-  escapes become DXF-style ``\\S`` stacks;
+  alignment codes 0 to 8 are read on a 3×3 grid (0 top-left … 4 centre … 8
+  bottom-right) and 9 to 11 as the left end, the centre and the right end of
+  the baseline of a text of one line (all twelve were verified against the
+  CAXA viewer; a text of several lines with 9 to 11 is read as top-left,
+  ``EXB_TEXT_ALIGNMENT_ASSUMED``), CAXA's ``%c`` / ``%d`` / ``%p`` / ``%x``
+  symbols become Unicode and its deviation and fit tolerance escapes become
+  DXF-style ``\\S`` stacks;
 * dimensions are rebuilt from the display records CAXA cached (lines, arcs,
   arrow solids, text) in an anonymous block referenced by
   ``definition.block``; the stored value, text and locations are kept but the
@@ -90,7 +93,9 @@ DIMENSION_KINDS: dict[str, str] = {
     "d0e58c76-f166-4241-9943-62e6113a9da4": "ANGULAR",  # three-point angle
 }
 
-# Text alignment code: a 3×3 grid, rows top/middle/bottom, columns left/centre/right.
+# Text alignment code. 0 to 8 are a 3×3 grid, rows top/middle/bottom, columns
+# left/centre/right. 9 to 11 put the left end, the centre and the right end of
+# the baseline at the insertion point: a text of one line stands on that point.
 TEXT_ALIGNMENTS: dict[int, tuple[str, str]] = {
     0: ("left", "top"),
     1: ("center", "top"),
@@ -101,10 +106,24 @@ TEXT_ALIGNMENTS: dict[int, tuple[str, str]] = {
     6: ("left", "bottom"),
     7: ("center", "bottom"),
     8: ("right", "bottom"),
+    9: ("left", "baseline"),
+    10: ("center", "baseline"),
+    11: ("right", "baseline"),
 }
-# Verified against the CAXA viewer (glyph box corners read from its status bar) on
-# 2026-10-19; code 2 (top-right) did not occur in the corpus and follows the grid.
-VERIFIED_TEXT_ALIGNMENTS = frozenset({0, 1, 3, 4, 5, 6, 7, 8})
+# Verified against the CAXA viewer: 0 to 8 except 2 by the glyph box corners
+# read from its status bar (2026-10-19), 2 and 9 to 11 by where the drawn text
+# lies around its insertion point (2026-12-25).
+VERIFIED_TEXT_ALIGNMENTS = frozenset(TEXT_ALIGNMENTS)
+_BASELINE_ALIGNMENTS = frozenset(
+    code for code, (_, row) in TEXT_ALIGNMENTS.items() if row == "baseline"
+)
+# With one of the codes on the baseline, a text of several lines does not
+# stand on its insertion point. CAXA draws an attribute of code 9 with two
+# lines hanging below the point, the top left corner of its first line there,
+# which is how an unknown code is read. Only that case was verified: any other
+# text of several lines with one of these codes is read the same way and
+# reported (EXB_TEXT_ALIGNMENT_ASSUMED).
+_VERIFIED_HANGING_ATTRIBUTES = frozenset({9})
 
 # CAXA's symbolic line widths and their default millimetre values (线宽设置).
 PRESET_WIDTH_MM: dict[str, float] = {
@@ -211,6 +230,9 @@ class _ConversionContext:
     skipped_counts: Counter[str] = field(default_factory=Counter)
     counts: Counter[str] = field(default_factory=Counter)
     alignment_codes: Counter[int] = field(default_factory=Counter)
+    # texts of several lines with a code on the baseline, read as top-left
+    # without a verification of that case
+    hanging_alignment_codes: Counter[int] = field(default_factory=Counter)
     cached_display_types: Counter[str] = field(default_factory=Counter)
     unresolved_layers: set[int] = field(default_factory=set)
     unresolved_styles: set[int] = field(default_factory=set)
@@ -1105,7 +1127,26 @@ def normalize_text(contents: str, counts: Counter[str] | None = None) -> str:
     return contents
 
 
-def _text_fields(text: Any, context: _ConversionContext) -> dict[str, Any] | None:
+def _several_lines(lines: list[str]) -> bool:
+    """Whether a text is laid out in more than one line.
+
+    Empty lines at the end take no room.
+    """
+    kept = list(lines)
+    while kept and not kept[-1].strip():
+        kept.pop()
+    return len(kept) > 1
+
+
+def _text_fields(
+    text: Any, context: _ConversionContext, *, attached: bool = False
+) -> dict[str, Any] | None:
+    """The IR fields of a stored text.
+
+    ``attached`` is set for the text of an attribute attached to a block
+    reference: its lines are those the attribute ends up with, so the caller
+    decides what several lines mean for it.
+    """
     contents = normalize_text(
         str(text.contents).replace("\r\n", "\n").replace("\r", "\n"), context.counts
     )
@@ -1144,6 +1185,16 @@ def _text_fields(text: Any, context: _ConversionContext) -> dict[str, Any] | Non
         if dxf_codes != contents:
             context.counts["text_codes_rewritten"] += 1
         fields["text"] = dxf_codes
+        if valign == "baseline":
+            # An MTEXT has no attachment on a baseline. One line stands on the
+            # insertion point, which is where the bottom attachment puts the
+            # last baseline. Several lines are read as top-left.
+            if _several_lines([line.text for line in mtext_lines(dxf_codes)]):
+                halign, valign = "left", "top"
+                if not attached:
+                    context.hanging_alignment_codes[alignment] += 1
+            else:
+                valign = "bottom"
         fields["attach"] = f"{valign}_{halign}"
     else:
         fields["kind"] = "TEXT"
@@ -1232,7 +1283,7 @@ def _insert_fields(
         )
     attributes: list[dict[str, Any]] = []
     for attribute in geometry.attached_attributes:
-        fields = _text_fields(attribute.text, context)
+        fields = _text_fields(attribute.text, context, attached=True)
         if fields is None:
             continue
         visible = attribute.visibility is not False and (
@@ -1252,9 +1303,21 @@ def _insert_fields(
             "rotation": fields["rotation"],
             "visible": visible,
         }
+        alignment = int(attribute.text.alignment_raw)
         if fields["kind"] == "TEXT":
             item["halign"] = fields["halign"]
             item["valign"] = fields["valign"]
+        elif alignment in _BASELINE_ALIGNMENTS:
+            # The stored text has inline codes or several lines, and the
+            # attribute is a plain text. With a code on the baseline one line
+            # stands on the insertion point and several lines hang below it.
+            if _several_lines(text.split("\n")):
+                item["halign"], item["valign"] = "left", "top"
+                if alignment not in _VERIFIED_HANGING_ATTRIBUTES:
+                    context.hanging_alignment_codes[alignment] += 1
+            else:
+                item["halign"] = TEXT_ALIGNMENTS[alignment][0]
+                item["valign"] = "baseline"
         if "style" in fields:
             item["style"] = fields["style"]
         if width_factor is not None:
@@ -2234,26 +2297,44 @@ def _append_summary_diagnostics(
                 },
             )
         )
-    assumed = {
+    unknown = {
         code: count
         for code, count in sorted(context.alignment_codes.items())
         if code not in VERIFIED_TEXT_ALIGNMENTS
     }
-    if assumed:
+    hanging = dict(sorted(context.hanging_alignment_codes.items()))
+    if unknown or hanging:
+        assumed = sum(unknown.values()) + sum(hanging.values())
+        reasons = []
+        if unknown:
+            reasons.append(
+                f"{sum(unknown.values())} with an alignment code this importer "
+                "does not know"
+            )
+        if hanging:
+            reasons.append(
+                f"{sum(hanging.values())} of several lines with a code on the "
+                "baseline (9 to 11)"
+            )
+        details: dict[str, Any] = {
+            "count": assumed,
+            "codes": {str(code): count for code, count in unknown.items()},
+        }
+        if hanging:
+            details["several_lines"] = {
+                str(code): count for code, count in hanging.items()
+            }
         diagnostics.append(
             ImportDiagnostic(
                 code="EXB_TEXT_ALIGNMENT_ASSUMED",
                 severity="info",
                 message=(
-                    f"{sum(assumed.values())} texts use an alignment code that was not "
-                    "verified against CAXA (2 = top-right by the 3×3 grid, or an unknown "
-                    "code read as top-left)."
+                    f"{assumed} texts were read as top-left without a verification "
+                    f"against CAXA: {' and '.join(reasons)}."
                 ),
                 source_kind="Text",
                 action="assumed",
-                details={
-                    "codes": {str(code): count for code, count in assumed.items()}
-                },
+                details=details,
             )
         )
     escaped = (

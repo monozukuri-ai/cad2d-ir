@@ -7,7 +7,7 @@ import hashlib
 import math
 import re
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import pairwise
 from pathlib import Path
@@ -65,6 +65,9 @@ class _ConversionContext:
     text_styles: dict[str, dict[str, Any]] = field(default_factory=dict)
     linetype_names: dict[tuple[Any, ...], str] = field(default_factory=dict)
     skipped_counts: Counter[str] = field(default_factory=Counter)
+    # The skipped entities whose conversion failed. Each has a diagnostic of its
+    # own, so the summary of unsupported entities does not count them again.
+    failed_counts: Counter[str] = field(default_factory=Counter)
     skipped_sources: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     approximation_counts: Counter[str] = field(default_factory=Counter)
     appearance_effect_counts: Counter[str] = field(default_factory=Counter)
@@ -82,6 +85,8 @@ class _ConversionContext:
     next_entity_number: int = 1
     embedded_images: int = 0
     fill_image_bytes: int = 0
+    # Paths filled with a gradient, painted in one colour.
+    flattened_gradients: int = 0
     # Paths that paint nothing in the source: no fill and no stroke, or a fill
     # whose figures all have fewer than three points.
     unpainted_paths: int = 0
@@ -362,6 +367,20 @@ def dwf_drawing_to_ir(
     _forward_drawing_diagnostics(drawing, context)
     _append_appearance_effects_diagnostic(context)
     _append_unsupported_diagnostics(context)
+    if context.flattened_gradients:
+        context.diagnostics.append(
+            ImportDiagnostic(
+                code="DWF_GRADIENT_FILL_FLATTENED",
+                severity="warning",
+                message=(
+                    f"{context.flattened_gradients} DWF path(s) filled with a gradient "
+                    "were painted in one colour, the mean of the gradient over the area."
+                ),
+                source_kind="PATH",
+                action="flattened",
+                details={"count": context.flattened_gradients},
+            )
+        )
     if context.unpainted_paths:
         context.diagnostics.append(
             ImportDiagnostic(
@@ -459,6 +478,7 @@ def dwf_drawing_to_ir(
         "approximated_entities": sum(context.approximation_counts.values()),
         "embedded_images": context.embedded_images,
         "unpainted_paths": context.unpainted_paths,
+        "flattened_gradient_fills": context.flattened_gradients,
     }
     return ImportResult(
         document=document,
@@ -490,7 +510,7 @@ def _convert_entity_safe(
                 f"Failed to convert DWF {source_kind} at {source_id}: {exc}"
             ) from exc
         context.skipped_counts[source_kind] += 1
-        _record_skipped_source(source_entity, context)
+        context.failed_counts[source_kind] += 1
         context.diagnostics.append(
             ImportDiagnostic(
                 code="DWF_ENTITY_CONVERSION_FAILED",
@@ -923,9 +943,20 @@ def _convert_path(
         return _convert_image_fill(
             source_entity, source_entity.style.fill_image, figures, common, context
         )
-    # A gradient or a pattern of other elements ("other") is not one colour:
-    # its area is left out instead of being painted in the layer's colour.
-    painted = paint == "solid"
+    gradient: list[_GradientStop] = []
+    if paint == "gradient":
+        gradient = _gradient_stops(source_entity.style.fill_brush)
+        if not gradient:
+            paint = "other"  # no stop has a colour that can be read
+        elif all(stop[1][3] <= 0.0 for stop in gradient):
+            # every stop is fully transparent: the fill paints nothing
+            if not stroked:
+                raise _NothingPainted
+            paint = "none"
+    # A pattern of other elements or a brush that cannot be read ("other") is
+    # not one colour: its area is left out instead of being painted in the
+    # layer's colour.
+    painted = paint in ("solid", "gradient")
     sampled: list[tuple[list[list[float]], bool, bool]] = []
     approximated = False
     for figure in figures:
@@ -954,6 +985,19 @@ def _convert_path(
             "solid": True,
             "loops": _hatch_loops(filled),
         }
+        if paint == "gradient":
+            # one colour for the whole area: the mean of the gradient over it
+            brush = source_entity.style.fill_brush
+            hatch["color"] = _rgba_hex(_gradient_color(brush, gradient, filled))
+            # The entity's metadata may be a shared dictionary: replace it,
+            # never change it in place.
+            hatch["metadata"] = {
+                "dwf": {
+                    **hatch["metadata"]["dwf"],
+                    "fill_gradient": _gradient_record(brush, gradient),
+                }
+            }
+            context.flattened_gradients += 1
         result.append(hatch)
     for points, closed, fills in sampled:
         if fills and len(points) >= 3:
@@ -1401,7 +1445,10 @@ def _forward_drawing_diagnostics(drawing: Any, context: _ConversionContext) -> N
 
 
 def _append_unsupported_diagnostics(context: _ConversionContext) -> None:
-    for kind, count in sorted(context.skipped_counts.items()):
+    for kind, skipped in sorted(context.skipped_counts.items()):
+        count = skipped - context.failed_counts.get(kind, 0)
+        if count <= 0:
+            continue
         sources = context.skipped_sources.get(kind, [])
         details: dict[str, Any] = {"count": count, "sources": sources}
         if len(sources) < count:
@@ -1701,10 +1748,11 @@ def _clone_common(
 def _fill_paint(style: Any) -> str:
     """How the style paints the inside of figures.
 
-    ``"solid"`` (one colour), ``"image"`` (an image brush), ``"other"`` (a
-    brush that is not one colour: a gradient, a pattern of other elements, an
-    unsupported brush) or ``"none"``. A style that does not say (no ``fill``
-    attribute) counts as solid, in the style's colour.
+    ``"solid"`` (one colour), ``"image"`` (an image brush), ``"gradient"`` (a
+    gradient brush with stops), ``"other"`` (another brush that is not one
+    colour: a pattern of other elements, an unsupported brush) or ``"none"``.
+    A style that does not say (no ``fill`` attribute) counts as solid, in the
+    style's colour.
     """
     fill = getattr(style, "fill", None)
     if fill is None:
@@ -1715,7 +1763,277 @@ def _fill_paint(style: Any) -> str:
         return "solid"
     if not fill:
         return "none"
-    return "other" if getattr(style, "fill_brush", None) is not None else "solid"
+    brush = getattr(style, "fill_brush", None)
+    if brush is None:
+        return "solid"
+    return "gradient" if getattr(brush, "gradient_stops", None) else "other"
+
+
+_GradientStop = tuple[float, tuple[float, float, float, float]]
+
+
+def _gradient_stops(brush: Any) -> list[_GradientStop]:
+    """The stops of a gradient brush that have a colour, by offset in 0..1."""
+    stops: list[_GradientStop] = []
+    for stop in getattr(brush, "gradient_stops", ()) or ():
+        color = getattr(stop, "color", None)
+        if color is None or len(color) < 3:
+            continue
+        try:
+            offset = min(1.0, max(0.0, float(getattr(stop, "offset", 0.0))))
+            red, green, blue = (float(component) for component in color[:3])
+            alpha = float(color[3]) if len(color) > 3 else 255.0
+        except (TypeError, ValueError):
+            continue
+        stops.append((offset, (red, green, blue, alpha)))
+    stops.sort(key=lambda item: item[0])
+    return stops
+
+
+def _gradient_at(
+    stops: Sequence[_GradientStop], offset: float
+) -> tuple[float, float, float, float]:
+    """The colour of the gradient at an offset in 0..1, between its stops."""
+    if offset <= stops[0][0]:
+        return stops[0][1]
+    for (start, first), (end, second) in zip(stops, stops[1:]):
+        if offset <= end:
+            if end <= start:
+                return second
+            ratio = (offset - start) / (end - start)
+            return (
+                first[0] + (second[0] - first[0]) * ratio,
+                first[1] + (second[1] - first[1]) * ratio,
+                first[2] + (second[2] - first[2]) * ratio,
+                first[3] + (second[3] - first[3]) * ratio,
+            )
+    return stops[-1][1]
+
+
+def _gradient_offset(brush: Any) -> Callable[[float, float], float] | None:
+    """The offset along the gradient (before its spread) of a point of the sheet.
+
+    ``None`` when the brush does not say where its gradient lies.
+    """
+    kind = str(getattr(brush, "kind", "") or "")
+    try:
+        if kind == "linear_gradient":
+            sx, sy = _point(brush.start_point)
+            ex, ey = _point(brush.end_point)
+            dx, dy = ex - sx, ey - sy
+            length2 = dx * dx + dy * dy
+            if not length2 > 0.0 or not math.isfinite(length2):
+                return None
+            return lambda x, y: ((x - sx) * dx + (y - sy) * dy) / length2
+        if kind == "radial_gradient":
+            cx, cy = _point(brush.center)
+            ox, oy = _point(brush.gradient_origin)
+            ax, ay = _point(brush.x_axis)
+            bx, by = _point(brush.y_axis)
+            determinant = ax * by - ay * bx
+            if not abs(determinant) > 0.0 or not math.isfinite(determinant):
+                return None
+            # in the space where the gradient's ellipse is the unit circle, the
+            # offset is 0 at the gradient origin and 1 on the circle
+            fx = ((ox - cx) * by - (oy - cy) * bx) / determinant
+            fy = (ax * (oy - cy) - ay * (ox - cx)) / determinant
+            inside = 1.0 - (fx * fx + fy * fy)
+            if not inside > 0.0:
+                return None  # the origin is not inside the ellipse
+
+            def radial(x: float, y: float) -> float:
+                ux = ((x - cx) * by - (y - cy) * bx) / determinant - fx
+                uy = (ax * (y - cy) - ay * (x - cx)) / determinant - fy
+                length2 = ux * ux + uy * uy
+                if not length2 > 0.0:
+                    return 0.0
+                along = fx * ux + fy * uy
+                # the ray from the origin through the point meets the circle
+                # at ``reach`` times the way to the point
+                reach = (-along + math.sqrt(along * along + length2 * inside)) / length2
+                return 1.0 / reach if reach > 0.0 else 1.0
+
+            return radial
+    except (AttributeError, TypeError, ValueError):
+        return None
+    return None
+
+
+def _spread(offset: float, method: str) -> float:
+    """An offset along the gradient brought into 0..1 by its spread method."""
+    if not math.isfinite(offset):
+        return 0.0
+    if 0.0 <= offset <= 1.0:
+        return offset
+    if method == "repeat":
+        return offset - math.floor(offset)
+    if method == "reflect":
+        offset = math.fmod(abs(offset), 2.0)
+        return 2.0 - offset if offset > 1.0 else offset
+    return 0.0 if offset < 0.0 else 1.0  # pad
+
+
+def _fan_samples(steps: int) -> tuple[tuple[float, float], ...]:
+    """The centres of the ``steps * steps`` equal triangles a triangle is cut into.
+
+    As weights of its second and third corner (the first takes the rest).
+    """
+    samples: list[tuple[float, float]] = []
+    for i in range(steps):
+        for j in range(steps - i):
+            samples.append(((i + 1.0 / 3.0) / steps, (j + 1.0 / 3.0) / steps))
+            if i + j < steps - 1:
+                samples.append(((i + 2.0 / 3.0) / steps, (j + 2.0 / 3.0) / steps))
+    return tuple(samples)
+
+
+_ONE_SAMPLE = _fan_samples(1)
+_FINE_SAMPLES = _fan_samples(6)
+
+
+def _gradient_color(
+    brush: Any,
+    stops: Sequence[_GradientStop],
+    figures: Sequence[Sequence[Sequence[float]]],
+) -> tuple[int, int, int, int]:
+    """One colour for the figures a gradient brush paints: its mean over them.
+
+    Each figure is cut into a fan of triangles. Where the gradient is one
+    straight ramp across a triangle, its mean is the gradient at the centre of
+    the triangle; elsewhere (a radial gradient, a triangle that reaches beyond
+    the ends of the gradient, more than one ramp) the triangle is cut into 36
+    and the gradient is taken at the centre of each. Colours count by their
+    opacity, so a ramp that fades out keeps its colour. A brush that does not
+    say where its gradient lies gives the mean of the gradient along its axis.
+    """
+    locate = _gradient_offset(brush)
+    method = str(getattr(brush, "spread_method", "") or "").lower()
+    # A triangle inside one ramp whose colour times opacity is a straight ramp
+    # too has its mean at its centre.
+    one_ramp = (
+        str(getattr(brush, "kind", "") or "") == "linear_gradient"
+        and len(stops) == 2
+        and stops[0][0] == 0.0
+        and stops[1][0] == 1.0
+        and (stops[0][1][:3] == stops[1][1][:3] or stops[0][1][3] == stops[1][1][3])
+    )
+    # red, green, blue (each times alpha), alpha and area: with the triangles
+    # counted by their signed area, so that a fan that leaves a concave figure
+    # cancels out, and by their plain area
+    signed = [0.0, 0.0, 0.0, 0.0, 0.0]
+    plain = [0.0, 0.0, 0.0, 0.0, 0.0]
+    if locate is not None:
+        for points in figures:
+            x0, y0 = points[0][0], points[0][1]
+            at_first = locate(x0, y0)
+            sums = [0.0, 0.0, 0.0, 0.0, 0.0]
+            for first, second in zip(points[1:], points[2:]):
+                ax, ay = first[0] - x0, first[1] - y0
+                bx, by = second[0] - x0, second[1] - y0
+                piece = 0.5 * (ax * by - bx * ay)
+                if piece == 0.0 or not math.isfinite(piece):
+                    continue
+                samples = _FINE_SAMPLES
+                if one_ramp and all(
+                    0.0 <= offset <= 1.0
+                    for offset in (at_first, locate(*first[:2]), locate(*second[:2]))
+                ):
+                    samples = _ONE_SAMPLE
+                share = piece / len(samples)
+                for u, v in samples:
+                    red, green, blue, alpha = _gradient_at(
+                        stops,
+                        _spread(
+                            locate(x0 + u * ax + v * bx, y0 + u * ay + v * by), method
+                        ),
+                    )
+                    weights = (red * alpha, green * alpha, blue * alpha, alpha, 1.0)
+                    for channel, value in enumerate(weights):
+                        sums[channel] += share * value
+                        plain[channel] += abs(share) * value
+            sign = -1.0 if sums[4] < 0.0 else 1.0
+            for channel in range(5):
+                signed[channel] += sign * sums[channel]
+    color = _mean_color(signed, stops)
+    if color is None:
+        # a figure that crosses itself: its fan does not cancel out
+        color = _mean_color(plain, stops)
+    if color is None:
+        # the mean along the axis, from offset 0 to 1
+        axis = [0.0, 0.0, 0.0, 0.0, 1.0]
+        padded = [(0.0, stops[0][1]), *stops, (1.0, stops[-1][1])]
+        for (start, first), (end, second) in zip(padded, padded[1:]):
+            span = end - start
+            if span <= 0.0:
+                continue
+            a0, a1 = first[3], second[3]
+            for channel in range(3):
+                c0, c1 = first[channel], second[channel]
+                # the integral of colour times alpha over a straight ramp
+                axis[channel] += (
+                    span * (2.0 * c0 * a0 + c0 * a1 + c1 * a0 + 2.0 * c1 * a1) / 6.0
+                )
+            axis[3] += span * (a0 + a1) / 2.0
+        color = _mean_color(axis, stops) or (*stops[0][1][:3], 0.0)
+    try:
+        opacity = min(1.0, max(0.0, float(getattr(brush, "opacity", 1.0))))
+    except (TypeError, ValueError):
+        opacity = 1.0
+    red, green, blue, alpha = color
+    return (_byte(red), _byte(green), _byte(blue), _byte(alpha * opacity))
+
+
+def _mean_color(
+    total: Sequence[float], stops: Sequence[_GradientStop]
+) -> tuple[float, float, float, float] | None:
+    """The mean colour of summed colours (times alpha), alpha and area.
+
+    ``None`` when there is no area, or when the sums are not a mean of the
+    stops (a colour or an opacity outside what the stops have).
+    """
+    area = total[4]
+    if not area > 0.0 or not all(math.isfinite(value) for value in total):
+        return None
+    alpha = total[3] / area
+    lowest = min(stop[1][3] for stop in stops)
+    highest = max(stop[1][3] for stop in stops)
+    if not lowest - 0.5 <= alpha <= highest + 0.5:
+        return None
+    if not total[3] > 0.0:
+        # only transparent paint: the first stop's colour, fully transparent
+        red, green, blue, _alpha = stops[0][1]
+        return (red, green, blue, 0.0)
+    color = [total[channel] / total[3] for channel in range(3)]
+    for channel, value in enumerate(color):
+        values = [stop[1][channel] for stop in stops]
+        if not min(values) - 0.5 <= value <= max(values) + 0.5:
+            return None
+    return (color[0], color[1], color[2], alpha)
+
+
+def _byte(value: float) -> int:
+    return max(0, min(255, round(value)))
+
+
+def _gradient_record(brush: Any, stops: Sequence[_GradientStop]) -> dict[str, Any]:
+    """What the source says about a gradient brush, for the entity's metadata."""
+    record: dict[str, Any] = {
+        "kind": str(getattr(brush, "kind", "") or ""),
+        "spread_method": str(getattr(brush, "spread_method", "") or ""),
+        "stops": [
+            [offset, [round(component) for component in color]]
+            for offset, color in stops
+        ],
+    }
+    for name in ("start_point", "end_point", "center", "gradient_origin"):
+        value = getattr(brush, name, None)
+        if value is None:
+            continue
+        try:
+            record[name] = _point(value)
+        except (TypeError, ValueError):
+            continue
+    return record
 
 
 def _has_stroke(style: Any) -> bool:

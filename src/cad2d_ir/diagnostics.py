@@ -469,7 +469,8 @@ DIAGNOSTIC_CODES: dict[str, DiagnosticCode] = {
         "warning",
         "skipped",
         "JWW / JWS import",
-        "An unsupported JWW entity was skipped.",
+        "Unsupported JWW entities were skipped: one diagnostic per entity kind, "
+        "and `details.count` is their number.",
     ),
     "JWW_CURVE_APPROXIMATED": DiagnosticCode(
         "warning",
@@ -784,7 +785,7 @@ DIAGNOSTIC_CODES: dict[str, DiagnosticCode] = {
         "info",
         "assumed",
         "EXB import",
-        "Texts use an alignment code that was not verified against CAXA: 2 (top-right by the 3×3 grid) or an unknown code read as top-left.",
+        "Texts were read as top-left without a verification against CAXA: they have an alignment code the importer does not know (0 to 11 are known), or several lines and a code on the baseline (9 to 11), a case verified only for attributes of code 9, which are not reported (details carry the count, the number of texts per unknown code in `codes` and, when there are any, per code with several lines in `several_lines`).",
     ),
     "EXB_TEXT_ESCAPE_NORMALIZED": DiagnosticCode(
         "info",
@@ -934,7 +935,11 @@ DIAGNOSTIC_CODES: dict[str, DiagnosticCode] = {
         "Blocks that share their name with another block were renamed.",
     ),
     "DWG_UNSUPPORTED_ENTITY": DiagnosticCode(
-        "warning", "skipped", "DWG import", "An unsupported DWG entity was skipped."
+        "warning",
+        "skipped",
+        "DWG import",
+        "Unsupported DWG entities were skipped: one diagnostic per entity kind, "
+        "and `details.count` is their number.",
     ),
     "DWG_IMAGE_LINKED": DiagnosticCode(
         "info",
@@ -1013,7 +1018,11 @@ DIAGNOSTIC_CODES: dict[str, DiagnosticCode] = {
         "info", "detected", "DGN import", "The file text encoding was selected."
     ),
     "DGN_UNSUPPORTED_ENTITY": DiagnosticCode(
-        "warning", "skipped", "DGN import", "An unsupported DGN entity was skipped."
+        "warning",
+        "skipped",
+        "DGN import",
+        "Unsupported DGN elements were skipped: one diagnostic per element kind, "
+        "and `details.count` is their number.",
     ),
     "DGN_CURVE_APPROXIMATED": DiagnosticCode(
         "warning", "approximated", "DGN import", "Source geometry was approximated."
@@ -1046,7 +1055,8 @@ DIAGNOSTIC_CODES: dict[str, DiagnosticCode] = {
         "warning",
         "skipped",
         "DGN import",
-        "V8 shared-cell instances were skipped; definitions are not decoded.",
+        "Shared-cell instances were skipped: all of a V8 model (definitions are "
+        "not decoded), or a V7 instance of a cell that has no definition.",
     ),
     "DWF_ENTITY_CONVERSION_FAILED": DiagnosticCode(
         "error", "skipped", "DWF import", "A malformed DWF entity was skipped."
@@ -1058,7 +1068,11 @@ DIAGNOSTIC_CODES: dict[str, DiagnosticCode] = {
         "Clipping, opacity-mask, or compositing effects were not applied to geometry.",
     ),
     "DWF_UNSUPPORTED_ENTITY": DiagnosticCode(
-        "warning", "skipped", "DWF import", "An unsupported DWF entity was skipped."
+        "warning",
+        "skipped",
+        "DWF import",
+        "Unsupported DWF entities were skipped: one diagnostic per entity kind, "
+        "and `details.count` is their number.",
     ),
     "DWF_CURVE_APPROXIMATED": DiagnosticCode(
         "warning", "approximated", "DWF import", "Source geometry was approximated."
@@ -1102,6 +1116,14 @@ DIAGNOSTIC_CODES: dict[str, DiagnosticCode] = {
         "flattened",
         "DWF import",
         "Per-vertex colors were preserved only as metadata.",
+    ),
+    "DWF_GRADIENT_FILL_FLATTENED": DiagnosticCode(
+        "warning",
+        "flattened",
+        "DWF import",
+        "DWFx paths filled with a gradient were painted in one colour, the mean "
+        "of the gradient over the area; `details.count` is their number and the "
+        "gradient is kept in `metadata.dwf.fill_gradient`.",
     ),
     "DWF_UNPAINTED_PATH_IGNORED": DiagnosticCode(
         "info",
@@ -1177,7 +1199,11 @@ DIAGNOSTIC_CODES: dict[str, DiagnosticCode] = {
         "warning", "approximated", "SXF import", "Source geometry was approximated."
     ),
     "SXF_PRIMITIVE_SKIPPED": DiagnosticCode(
-        "warning", "skipped", "SXF import", "An unsupported SXF primitive was skipped."
+        "warning",
+        "skipped",
+        "SXF import",
+        "Unsupported SXF primitives were skipped: one diagnostic per primitive "
+        "kind, and `details.count` is their number.",
     ),
     "SXF_P21_SEMANTICS_FLATTENED": DiagnosticCode(
         "warning",
@@ -1510,6 +1536,13 @@ DIAGNOSTIC_CODES: dict[str, DiagnosticCode] = {
         "normalized",
         "PDF import",
         "Thin filled rectangles were read as lines with the rectangle width as lineweight.",
+    ),
+    "PDF_FLAT_FILL_AS_LINE": DiagnosticCode(
+        "info",
+        "normalized",
+        "PDF import",
+        "Filled outlines without area (two points) were read as hairlines, the "
+        "way a fill without area is painted; `details.count` is their number.",
     ),
     "PDF_HATCH_FLATTENED": DiagnosticCode(
         "warning",

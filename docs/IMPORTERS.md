@@ -285,6 +285,31 @@ are not decoded, so colors stay indices without a resolved RGB. V8 text
 arrives already decoded by `ezdgn` (UTF-8, Windows-1252, or the escaped
 Windows-1252 marker), so the `encoding=` option does not apply to V8 input.
 
+### Skipped elements
+
+What a DGN file draws and the adapter does not convert is summed up per
+element kind: one `DGN_UNSUPPORTED_ENTITY` per kind with the number in
+`details.count`, and the same numbers in `statistics.skipped_entity_counts`.
+A record the reader keeps as raw bytes is listed under its element type
+(`TYPE_33` is a dimension). Each element is counted once, and only what the
+source draws:
+
+- a deleted V7 record stays in the file until the file is compressed and is
+  not part of the drawing; such records are neither converted nor skipped
+  (`statistics.deleted_elements` is their number);
+- control and support records draw nothing by themselves: the pole, boundary,
+  knot and weight records of a B-spline belong to its header, and a shared
+  cell definition is drawn only by its instances;
+- the parts of a complex element that is not decoded either are not counted
+  beside its header (a raster image is one element, not one per scan line);
+- a V8 text node inside a cell is not skipped: its texts are entities of the
+  model and are converted there.
+
+An element whose conversion failed (`DGN_ENTITY_CONVERSION_FAILED`) and a V7
+shared cell instance without a definition (`DGN_SHARED_CELL_UNRESOLVED`) have
+a diagnostic of their own. They are in the statistics, and the summary does
+not count them a second time.
+
 ## DWF adapter
 
 The DWF adapter consumes `ezdwf`'s normalized bottom-left, Y-up paper-space
@@ -322,7 +347,8 @@ how an outline is drawn, because a fill closes every figure):
 | Fill brush only | every filled figure of three or more points is a loop of one solid `HATCH`, open or closed; a filled figure without area draws nothing |
 | both | a closed filled figure is a `HATCH` loop and the other figures are `LWPOLYLINE` |
 | image brush | an `IMAGE` over the path when the path is one upright rectangle that one upright tile of the picture covers (a PNG or JPEG of at most 16 million pixels, up to 32 MiB of pictures in one drawing); any other picture fill is skipped (`DWF_UNSUPPORTED_ENTITY`) instead of being painted in one colour |
-| gradient, visual or unsupported brush | no area (it is not one colour); the outline is still drawn when the path has a stroke, otherwise the path is skipped (`DWF_UNSUPPORTED_ENTITY`) |
+| gradient brush | one solid `HATCH` in one colour: the mean of the gradient over the figures it paints (taken at the centres of a fan of triangles, which is exact where the gradient is one straight ramp across the figure; colours count by their opacity, so a ramp that fades out keeps its colour and becomes partly transparent). The gradient is kept in `metadata.dwf.fill_gradient` and `DWF_GRADIENT_FILL_FLATTENED` reports the number of such paths. A gradient whose stops are all transparent paints nothing; one without a readable stop colour is handled like the brushes below |
+| visual or unsupported brush | no area (it is not one colour); the outline is still drawn when the path has a stroke, otherwise the path is skipped (`DWF_UNSUPPORTED_ENTITY`) |
 | neither brush | nothing |
 
 Paths that draw nothing in the source (neither brush, or only filled figures
@@ -465,7 +491,7 @@ The PDF adapter reads a vector PDF's page objects natively through PDFium
 (`pypdfium2`); nothing is rasterised. A plot keeps geometry and pen attributes but
 not CAD structure, so this is the one importer that infers structure. Every
 inference is disclosed by a `PDF_*` diagnostic and counted in `statistics`
-(`bezier_arcs`, `polyline_arc_refits`, `splines`, `fill_as_line`, `text_runs`,
+(`bezier_arcs`, `polyline_arc_refits`, `splines`, `fill_as_line`, `flat_fill_as_line`, `text_runs`,
 `dashed_lines_rebuilt`, `inferred_layers`, `images`, `paper_scale`). `convert_pdf_file_to_ir` reads a file;
 `pdf_document_to_ir` accepts an open `pypdfium2.PdfDocument`.
 
@@ -476,7 +502,7 @@ inference is disclosed by a `PDF_*` diagnostic and counted in `statistics`
 | other cubic Beziers | `SPLINE` degree 3 with Bezier knots | exact |
 | polyline tracing a circle (six or more similar segments turning evenly, within 0.02 mm) | `ARC` / `CIRCLE` | `PDF_POLYLINE_ARC_REFITTED` |
 | closed stroked shape smaller than 0.1 mm (a plotted point marker) | `POINT` at its centre | `PDF_POINT_FROM_TINY_SHAPE` |
-| filled path | solid `HATCH`; a thin rectangle (at most 1 mm wide, four times longer) becomes a `LINE` with that lineweight | curves flattened at 0.05 mm (`PDF_HATCH_FLATTENED`); `PDF_FILL_AS_LINE`; many small filled curve shapes raise `PDF_TEXT_AS_OUTLINES` |
+| filled path | solid `HATCH`; a thin rectangle (at most 1 mm wide, four times longer) becomes a `LINE` with that lineweight; an outline without area (two points) that is not also stroked becomes a hairline `LINE` (`lineweight_mm` 0), because a fill without area paints its boundary one pixel wide | curves flattened at 0.05 mm (`PDF_HATCH_FLATTENED`); `PDF_FILL_AS_LINE`; `PDF_FLAT_FILL_AS_LINE`; many small filled curve shapes raise `PDF_TEXT_AS_OUTLINES` |
 | stroke width, stroke/fill colour | `lineweight_mm`, `color` (`#RRGGBB`) | paper width in millimetres |
 | dash array | `tables.linetypes` entry named by class (`DASHED`, `DOT`, `DASHDOT`, `CENTER`, `DIVIDE`, `PHANTOM`, `PDF_DASH`; `_2`, `_3` when patterns differ) | pattern in paper millimetres |
 | `/OC` marked content | layer named after the optional content group; other objects on layer `0` | `PDF_LAYERS_FROM_OCG`; visibility expressions are not evaluated. Without any group the layers are inferred (below) |
@@ -586,8 +612,8 @@ container version …").
 | construction line | `LINE` | unbounded in the drawing: drawn across the extent of the other entities of its space or block and the sheet frame (`EXB_CONSTRUCTION_LINE_CLIPPED`) |
 | POLYLINE | `LWPOLYLINE` with bulges | segment widths dropped (`EXB_POLYLINE_WIDTH_DROPPED`); a zero stored normal is the XY plane (`EXB_CURVE_BASIS_NORMALIZED`) |
 | 3D polyline | open `LWPOLYLINE` | the XY coordinates of the stored vertices, joined by straight segments, as CAXA shows the polyline in the drawing; Z is left out (`EXB_POLYLINE_3D_PROJECTED` when a vertex leaves the XY plane) and the stored vertices are in `metadata.exb.polyline_3d.vertices_stored`. Vertices above the same point become one; a polyline without any extent in XY is skipped. Needs `ezexb` 0.3.5 or later |
-| TEXT | `TEXT`, or `MTEXT` when it has `\P` or formatting | height = stored height × drawing scale; alignment code on a 3×3 grid (0 top-left … 8 bottom-right, verified against the CAXA viewer except 2; `EXB_TEXT_ALIGNMENT_ASSUMED` for 2 and unknown codes); `%c %d %p %x`, tolerance escapes and the height code inside a stack (`\S\H0.7x;2^;`) normalised, and the width factors and fonts CAXA gives Latin and CJK characters (`\W0.8^0.7;`, `\W^0.8;`, `\fArial^SimSun||;`) written as DXF codes, `\A3;` removed (`EXB_TEXT_ESCAPE_NORMALIZED`; `cad2d_ir.mtext.mtext_dxf_codes`), roughness symbols dropped (`EXB_TEXT_SYMBOL_DROPPED`); attribute texts are plain text with the width code as `width_factor`; fit-to-box texts get a `width_factor` (`EXB_TEXT_FIT_WIDTH_FACTOR`) |
-| INSERT with attached attributes | `INSERT` with `attribute_texts` | attribute texts are in the INSERT's coordinate system |
+| TEXT | `TEXT`, or `MTEXT` when it has `\P` or formatting | height = stored height × drawing scale; alignment codes 0 to 8 on a 3×3 grid (0 top-left … 8 bottom-right) and 9 to 11 on the baseline of a text of one line, at its left end, its centre and its right end (`valign` `baseline`; an `MTEXT`, which has no attachment on a baseline, is attached at its bottom, where its last baseline is). The twelve codes were verified against the CAXA viewer. A code the importer does not know is read as top-left, and so is a text of several lines with 9 to 11, which is how CAXA draws an attribute of two lines with code 9 (`EXB_TEXT_ALIGNMENT_ASSUMED` for both, but not for that attribute); `%c %d %p %x`, tolerance escapes and the height code inside a stack (`\S\H0.7x;2^;`) normalised, and the width factors and fonts CAXA gives Latin and CJK characters (`\W0.8^0.7;`, `\W^0.8;`, `\fArial^SimSun||;`) written as DXF codes, `\A3;` removed (`EXB_TEXT_ESCAPE_NORMALIZED`; `cad2d_ir.mtext.mtext_dxf_codes`), roughness symbols dropped (`EXB_TEXT_SYMBOL_DROPPED`); attribute texts are plain text with the width code as `width_factor`; fit-to-box texts get a `width_factor` (`EXB_TEXT_FIT_WIDTH_FACTOR`) |
+| INSERT with attached attributes | `INSERT` with `attribute_texts` | attribute texts are in the INSERT's coordinate system. An attribute is a plain text: one whose stored text has inline codes or several lines loses the codes, and carries an alignment for the codes 9 to 11 only (one line on its baseline, several lines top-left); with another code it has none |
 | attribute definition | `TEXT` / `MTEXT` in a space, nothing in a block definition | in a space CAXA displays the definition itself, by its stored text, which is its tag: it becomes a text with the place, height, rotation, alignment and style of that stored text, whatever the attribute mode says about showing attribute values (`EXB_ATTRIBUTE_DEFINITIONS_DRAWN`; `source.kind` is `AttributeDefinition`, and tag, prompt and default value are in `metadata.exb.attribute_definition`). Inside a block definition it is a template that CAXA does not draw (`EXB_ATTRIBUTE_DEFINITIONS_SKIPPED`): a block reference shows the values of its own attributes |
 | HATCH / SOLID | `HATCH` (`solid` for SOLID) | boundary curves sampled (`EXB_HATCH_BOUNDARY_SAMPLED`); pattern name, angle, scale and line definitions kept in `metadata.exb.hatch` (`EXB_HATCH_PATTERN_PRESERVED`); a block's attached SOLID becomes a solid HATCH in the block (`EXB_BLOCK_SOLID_ATTACHED`) |
 | NURBS | `SPLINE` | weights only when they differ from 1 |

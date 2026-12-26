@@ -1,5 +1,76 @@
 # Changelog
 
+## 0.24.2
+
+- EXB: the text alignment codes 9, 10 and 11 are read as CAXA draws them. A
+  text of one line with one of them stands on its insertion point, which is
+  the left end, the centre or the right end of its baseline: a `TEXT` with
+  `valign` `baseline` and `halign` `left`, `center` or `right`. A text with
+  inline codes is an `MTEXT`, which has no attachment on a baseline, and is
+  attached at `bottom_left`, `bottom_center` or `bottom_right`, where its
+  last baseline is. These codes used to be read as unknown, which is
+  top-left: the text came out one text height too low, and with 10 and 11
+  also to the right of its place, by half of its width and by all of it. The
+  text of an attribute definition placed in a space and the attributes
+  attached to a block reference are read by the same table and move with it.
+- EXB: an attribute whose stored text has inline codes or several lines
+  carries an alignment when its code is 9, 10 or 11. It had none, which a
+  renderer takes as the left end of the baseline. With one line it stands on
+  its insertion point like any text of these codes. With several lines it
+  hangs below that point, the top left corner of its first line there
+  (`halign` `left`, `valign` `top`), as CAXA draws an attribute of two lines
+  with code 9: such an attribute came out one text height too high.
+- EXB: alignment code 2 (top-right) was verified against the CAXA viewer, as
+  9 to 11 were, and is no longer reported. A text of several lines with 9, 10
+  or 11 stays an `MTEXT` attached at `top_left`: for several lines only the
+  attribute of code 9 above was verified. `EXB_TEXT_ALIGNMENT_ASSUMED` is
+  reported for such a text, for an attribute of several lines with 10 or 11,
+  and for a code the importer does not know, which is read as top-left as
+  before. Its details carry the number of these texts as `count`, the number
+  per unknown code in `codes` and the number per code with several lines in
+  `several_lines`. IR version unchanged.
+- DWFx: a path filled with a gradient is converted. It becomes one solid
+  `HATCH` in one colour, the mean of the gradient over the figures it paints.
+  Colours count by their opacity, so a ramp that fades out keeps its colour
+  and becomes partly transparent. The gradient itself (kind, spread method,
+  stops and where it lies) is kept in `metadata.dwf.fill_gradient`. New
+  diagnostic `DWF_GRADIENT_FILL_FLATTENED` (`details.count`) and statistic
+  `flattened_gradient_fills`. Such a path used to lose its area: with a
+  stroke it kept only its outline, and without one it was skipped as
+  `DWF_UNSUPPORTED_ENTITY`. A gradient whose stops are all transparent paints
+  nothing (`DWF_UNPAINTED_PATH_IGNORED` when the path has no stroke either),
+  and one without a readable stop colour is handled as before.
+- PDF: a filled outline without area (two points: a rectangle without height,
+  for example) becomes a hairline `LINE` in the fill colour (`lineweight_mm`
+  0) when the path is not also stroked, because a fill without area paints
+  the pixels its boundary passes through (ISO 32000-1, 10.6.4). These
+  outlines used to be left out without a diagnostic. New diagnostic
+  `PDF_FLAT_FILL_AS_LINE` (`details.count`) and statistic
+  `flat_fill_as_line`.
+- DWG, JWW, SXF: the summaries of skipped entities (`DWG_UNSUPPORTED_ENTITY`,
+  `JWW_UNSUPPORTED_ENTITY`, `SXF_PRIMITIVE_SKIPPED`: one diagnostic per kind)
+  carry the number of entities in `details.count`, as the DGN and DWF
+  summaries do. The number used to be in the message only.
+- DGN: the summary of skipped elements (`DGN_UNSUPPORTED_ENTITY`, and
+  `statistics.skipped_entity_counts`) counts each element the source draws
+  once, so its `details.count` is a number of lost elements. A deleted V7
+  record is not part of the drawing and is no longer reported as skipped
+  (`statistics.deleted_elements` is the number of such records). Records that
+  draw nothing by themselves are left out: the pole, boundary, knot and weight
+  records of a B-spline, a shared cell definition, the parts of a complex
+  element that is not decoded either (a raster image is one element, not one
+  per scan line), and a V8 text node inside a cell, whose texts are converted
+  as entities of the model. A record the reader does not decode was counted
+  twice when it was inside a cell (as `UNSUPPORTED` or `UNKNOWN` and under its
+  element type); it is counted under its element type. An element with a
+  diagnostic of its own (`DGN_ENTITY_CONVERSION_FAILED`, a V7
+  `DGN_SHARED_CELL_UNRESOLVED`) stays in the statistics and is left out of the
+  summary.
+- DWF: `DWF_UNSUPPORTED_ENTITY` no longer counts the entities whose conversion
+  failed, and its sample sources are those of the unsupported entities only.
+  Each failed entity has its `DWF_ENTITY_CONVERSION_FAILED`, as before, and
+  stays in `statistics.skipped_entity_counts`.
+
 ## 0.24.1
 
 - EXB: 3D polylines are converted, with `ezexb` 0.3.5 or later. Each becomes

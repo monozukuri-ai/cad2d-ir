@@ -7,6 +7,8 @@ from typing import Any
 
 import pytest
 
+from cad2d_ir.importers import sxf as sxf_importer
+from cad2d_ir.importers.base import ImportDiagnostic, ImportOptions
 from cad2d_ir.importers.sxf import convert_sxf_file_to_ir, sxf_drawing_to_ir
 from cad2d_ir.schema import validate_ir
 
@@ -260,6 +262,31 @@ def test_p21_drawing_to_ir_marks_flattened_semantics() -> None:
         "SXF_P21_SEMANTICS_FLATTENED",
     }
     validate_ir(result.document, strict_jsonschema=True)
+
+
+def test_skipped_primitives_are_summed_up_once_per_kind_with_their_number() -> None:
+    context = sxf_importer._ConversionContext(
+        options=ImportOptions(strict=False), container="sfc", feature_by_id={}
+    )
+    context.skipped_counts.update({"spline": 3, "clothoid": 2, "none": 0})
+    # a kind whose primitives were reported one by one is not summed up again
+    context.diagnostics.append(
+        ImportDiagnostic(
+            code="SXF_PRIMITIVE_CONVERSION_FAILED",
+            severity="error",
+            message="Failed to convert SXF clothoid #7.",
+            source_id="7",
+            source_kind="clothoid",
+            action="skipped",
+        )
+    )
+
+    sxf_importer._append_summary_diagnostics(context)
+
+    (summary,) = [d for d in context.diagnostics if d.code == "SXF_PRIMITIVE_SKIPPED"]
+    assert (summary.source_kind, summary.action) == ("spline", "skipped")
+    assert summary.details == {"count": 3}
+    assert "3 SXF spline" in summary.message
 
 
 def _curve_path(curve: _Curve, source_id: int) -> _CurvePath:

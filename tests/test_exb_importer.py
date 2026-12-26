@@ -350,8 +350,19 @@ def test_colorref_reads_the_low_24_bits_as_bgr() -> None:
 
 
 def test_tables_of_codes_are_complete() -> None:
-    assert sorted(TEXT_ALIGNMENTS) == list(range(9))
-    assert VERIFIED_TEXT_ALIGNMENTS == frozenset({0, 1, 3, 4, 5, 6, 7, 8})
+    assert sorted(TEXT_ALIGNMENTS) == list(range(12))
+    # the 3×3 grid, then the three alignments on the baseline
+    assert [TEXT_ALIGNMENTS[code] for code in range(9)] == [
+        (column, row)
+        for row in ("top", "middle", "bottom")
+        for column in ("left", "center", "right")
+    ]
+    assert [TEXT_ALIGNMENTS[code] for code in (9, 10, 11)] == [
+        ("left", "baseline"),
+        ("center", "baseline"),
+        ("right", "baseline"),
+    ]
+    assert VERIFIED_TEXT_ALIGNMENTS == frozenset(range(12))
     assert set(DIMENSION_KINDS.values()) == {
         "LINEAR",
         "DIAMETER",
@@ -1356,6 +1367,258 @@ def test_attribute_definition_without_text_draws_nothing(monkeypatch) -> None:
     assert "EXB_ATTRIBUTE_DEFINITIONS_DRAWN" not in codes
     assert "EXB_ATTRIBUTE_DEFINITIONS_SKIPPED" not in codes
     assert result.statistics["skipped_entity_counts"] == {"AttributeDefinition": 1}
+
+
+def _read_with_text(monkeypatch, **changes) -> None:
+    """``ezexb.read`` with fields of the stored text of the fixture replaced."""
+    import dataclasses
+
+    real_read = ezexb.read
+
+    def read_with_text(path, *args, **kwargs):
+        document = real_read(path, *args, **kwargs)
+        text = next(entity for entity in document.entities if entity.kind == "Text")
+        changed = dataclasses.replace(text.geometry, **changes)
+        return _with_geometry(document, {text.id: changed})
+
+    monkeypatch.setattr(ezexb, "read", read_with_text)
+
+
+@pytest.mark.parametrize("name", ["document-10.exb", "document-18.exb"])
+@pytest.mark.parametrize(
+    ("code", "halign"), [(9, "left"), (10, "center"), (11, "right")]
+)
+def test_text_aligned_on_its_baseline_stands_on_its_insertion_point(
+    monkeypatch, name: str, code: int, halign: str
+) -> None:
+    """Alignment codes 9 to 11: the insertion point is the left end, the centre
+    or the right end of the baseline, whatever the rotation of the text."""
+    plain = convert_exb_file_to_ir(FIXTURES / name).document
+    (stored,) = [e for e in plain["entities"] if e["kind"] == "TEXT"]
+    assert (stored["halign"], stored["valign"]) == ("left", "top")
+
+    _read_with_text(monkeypatch, alignment_raw=code, rotation=math.radians(30.0))
+    result = convert_exb_file_to_ir(FIXTURES / name)
+    document = result.document
+    validate_ir(document)
+    (text,) = [e for e in document["entities"] if e["kind"] == "TEXT"]
+    assert (text["halign"], text["valign"]) == (halign, "baseline")
+    # the point and the height are the stored ones: the alignment says what
+    # the point is, it does not move it
+    assert text["insert"] == stored["insert"]
+    assert text["height"] == stored["height"]
+    assert text["rotation"] == pytest.approx(30.0)
+    assert text["metadata"]["exb"]["alignment_raw"] == code
+    assert "EXB_TEXT_ALIGNMENT_ASSUMED" not in _codes(result)
+
+    exported = convert_ir_to_dxf_text(document, target_version="AC1024")
+    assert "Original 日本語" in exported.dxf_text
+
+
+@pytest.mark.parametrize(
+    ("code", "attach"),
+    [(9, "bottom_left"), (10, "bottom_center"), (11, "bottom_right")],
+)
+def test_formatted_text_aligned_on_its_baseline_is_attached_at_its_bottom(
+    monkeypatch, code: int, attach: str
+) -> None:
+    """A text with inline codes is an ``MTEXT``, which has no attachment on a
+    baseline: its bottom attachment is where its last baseline is."""
+    _read_with_text(monkeypatch, alignment_raw=code, contents="{\\W0.7;AB12}")
+    result = convert_exb_file_to_ir(FIXTURES / "document-18.exb")
+    document = result.document
+    validate_ir(document)
+    (text,) = [e for e in document["entities"] if e["kind"] == "MTEXT"]
+    assert text["attach"] == attach
+    assert "halign" not in text and "valign" not in text
+    assert text["metadata"]["exb"]["alignment_raw"] == code
+    assert "EXB_TEXT_ALIGNMENT_ASSUMED" not in _codes(result)
+
+
+def test_attribute_definition_and_attribute_aligned_on_their_baseline(
+    monkeypatch,
+) -> None:
+    """The stored text of an attribute definition placed in a space and the one
+    of an attribute attached to a block reference are read by the same table."""
+    import dataclasses
+
+    real_read = ezexb.read
+
+    def read_with_attributes(path, *args, **kwargs):
+        document = real_read(path, *args, **kwargs)
+        text = next(entity for entity in document.entities if entity.kind == "Text")
+        insert = next(e for e in document.entities if e.kind == "Insert")
+        attached = SimpleNamespace(
+            text=dataclasses.replace(text.geometry, alignment_raw=10, contents="A-001"),
+            text_attributes=text.attributes,
+            tag=SimpleNamespace(value="DRAWING NO"),
+            value=SimpleNamespace(value="A-001"),
+            visibility=None,
+        )
+        return _with_geometry(
+            document,
+            {
+                text.id: _definition(
+                    dataclasses.replace(text.geometry, alignment_raw=9),
+                    text.attributes,
+                ),
+                insert.id: dataclasses.replace(
+                    insert.geometry, attached_attributes=(attached,)
+                ),
+            },
+        )
+
+    monkeypatch.setattr(ezexb, "read", read_with_attributes)
+    result = convert_exb_file_to_ir(FIXTURES / "document-10.exb")
+    document = result.document
+    validate_ir(document)
+    (definition,) = [e for e in document["entities"] if e["kind"] == "TEXT"]
+    assert definition["source"]["kind"] == "AttributeDefinition"
+    assert (definition["halign"], definition["valign"]) == ("left", "baseline")
+    (insert,) = [e for e in document["entities"] if e["kind"] == "INSERT"]
+    (attribute,) = insert["attribute_texts"]
+    assert attribute["text"] == "A-001"
+    assert (attribute["halign"], attribute["valign"]) == ("center", "baseline")
+    assert "EXB_TEXT_ALIGNMENT_ASSUMED" not in _codes(result)
+
+
+@pytest.mark.parametrize("code", [9, 10, 11])
+def test_text_of_several_lines_with_a_baseline_code_is_read_as_top_left(
+    monkeypatch, code: int
+) -> None:
+    """Only a text of one line stands on its insertion point. Several lines
+    are read as an unknown code is, top-left, and reported: that case was not
+    verified for a text."""
+    _read_with_text(monkeypatch, alignment_raw=code, contents="FIRST\\PSECOND")
+    result = convert_exb_file_to_ir(FIXTURES / "document-10.exb")
+    document = result.document
+    validate_ir(document)
+    (text,) = [e for e in document["entities"] if e["kind"] == "MTEXT"]
+    assert text["attach"] == "top_left"
+    assumed = _diagnostic(result, "EXB_TEXT_ALIGNMENT_ASSUMED")
+    assert (assumed.severity, assumed.action) == ("info", "assumed")
+    assert assumed.details == {
+        "count": 1,
+        "codes": {},
+        "several_lines": {str(code): 1},
+    }
+
+    # an empty line at the end takes no room: this is a text of one line
+    _read_with_text(monkeypatch, alignment_raw=code, contents="FIRST\\P")
+    result = convert_exb_file_to_ir(FIXTURES / "document-10.exb")
+    (text,) = [e for e in result.document["entities"] if e["kind"] == "MTEXT"]
+    assert text["attach"].startswith("bottom_")
+    assert "EXB_TEXT_ALIGNMENT_ASSUMED" not in _codes(result)
+
+
+def _read_with_attributes(monkeypatch, *stored: tuple[int, str]) -> None:
+    """``ezexb.read`` with attributes attached to the block reference of the
+    fixture: each has an alignment code and stored contents."""
+    import dataclasses
+
+    real_read = ezexb.read
+
+    def read_with_attributes(path, *args, **kwargs):
+        document = real_read(path, *args, **kwargs)
+        text = next(entity for entity in document.entities if entity.kind == "Text")
+        insert = next(e for e in document.entities if e.kind == "Insert")
+        attached = tuple(
+            SimpleNamespace(
+                text=dataclasses.replace(
+                    text.geometry, alignment_raw=code, contents=contents
+                ),
+                text_attributes=text.attributes,
+                tag=SimpleNamespace(value=f"TAG{index}"),
+                value=SimpleNamespace(value=""),
+                visibility=None,
+            )
+            for index, (code, contents) in enumerate(stored)
+        )
+        return _with_geometry(
+            document,
+            {
+                insert.id: dataclasses.replace(
+                    insert.geometry, attached_attributes=attached
+                )
+            },
+        )
+
+    monkeypatch.setattr(ezexb, "read", read_with_attributes)
+
+
+def test_attributes_with_inline_codes_keep_an_alignment_on_the_baseline(
+    monkeypatch,
+) -> None:
+    """An attribute is a plain text. One whose stored text has inline codes or
+    several lines keeps its alignment when the code is on the baseline: one
+    line stands on the insertion point, several lines hang below it."""
+    _read_with_attributes(
+        monkeypatch,
+        (9, "{\\W0.7;A-001}"),
+        (10, "{\\W0.7;A-002}"),
+        (11, "{\\W0.7;A-003}"),
+        (9, "FIRST\\PSECOND"),
+    )
+    result = convert_exb_file_to_ir(FIXTURES / "document-10.exb")
+    document = result.document
+    validate_ir(document)
+    (insert,) = [e for e in document["entities"] if e["kind"] == "INSERT"]
+    one, two, three, lines = insert["attribute_texts"]
+    assert (one["text"], one["halign"], one["valign"]) == ("A-001", "left", "baseline")
+    assert (two["text"], two["halign"], two["valign"]) == (
+        "A-002",
+        "center",
+        "baseline",
+    )
+    assert (three["text"], three["halign"], three["valign"]) == (
+        "A-003",
+        "right",
+        "baseline",
+    )
+    # two lines with code 9: the top of the first line is at the insertion
+    # point, as CAXA draws it (verified), so nothing is reported
+    assert (lines["text"], lines["halign"], lines["valign"]) == (
+        "FIRST\nSECOND",
+        "left",
+        "top",
+    )
+    assert "EXB_TEXT_ALIGNMENT_ASSUMED" not in _codes(result)
+
+    # the same with code 10 was not verified: read the same way and reported
+    _read_with_attributes(monkeypatch, (10, "FIRST\\PSECOND"))
+    result = convert_exb_file_to_ir(FIXTURES / "document-10.exb")
+    (insert,) = [e for e in result.document["entities"] if e["kind"] == "INSERT"]
+    (lines,) = insert["attribute_texts"]
+    assert (lines["halign"], lines["valign"]) == ("left", "top")
+    assert _diagnostic(result, "EXB_TEXT_ALIGNMENT_ASSUMED").details == {
+        "count": 1,
+        "codes": {},
+        "several_lines": {"10": 1},
+    }
+
+
+def test_unknown_alignment_code_is_reported_with_its_count(monkeypatch) -> None:
+    """Every code of the table is verified for a text of one line: top-right
+    (2) is read by the grid and not reported. A code the importer does not
+    know is read as top-left and reported, with the number of texts of each
+    such code."""
+    _read_with_text(monkeypatch, alignment_raw=2)
+    result = convert_exb_file_to_ir(FIXTURES / "document-10.exb")
+    (text,) = [e for e in result.document["entities"] if e["kind"] == "TEXT"]
+    assert (text["halign"], text["valign"]) == ("right", "top")
+    assert "EXB_TEXT_ALIGNMENT_ASSUMED" not in _codes(result)
+
+    _read_with_text(monkeypatch, alignment_raw=12)
+    result = convert_exb_file_to_ir(FIXTURES / "document-10.exb")
+    (text,) = [e for e in result.document["entities"] if e["kind"] == "TEXT"]
+    assert (text["halign"], text["valign"]) == ("left", "top")
+    assumed = _diagnostic(result, "EXB_TEXT_ALIGNMENT_ASSUMED")
+    assert (assumed.severity, assumed.action, assumed.source_kind) == (
+        "info",
+        "assumed",
+        "Text",
+    )
+    assert assumed.details == {"count": 1, "codes": {"12": 1}}
 
 
 def _polyline_3d(*vertices: tuple[float, float, float]):

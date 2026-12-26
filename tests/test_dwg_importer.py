@@ -1258,6 +1258,7 @@ def test_dwg_tolerance_without_a_stored_height_is_skipped() -> None:
     assert result.statistics["skipped_entity_counts"] == {"TOLERANCE": 1}
     skipped = [d for d in result.diagnostics if d.code == "DWG_UNSUPPORTED_ENTITY"]
     assert len(skipped) == 1 and skipped[0].source_kind == "TOLERANCE"
+    assert skipped[0].details == {"count": 1}
     exploded = [d for d in result.diagnostics if d.code == "DWG_TOLERANCE_EXPLODED"]
     assert len(exploded) == 1 and "Drew 1 DWG feature control" in exploded[0].message
     validate_ir(result.document, strict_jsonschema=True)
