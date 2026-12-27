@@ -8,7 +8,7 @@ for 2D CAD data.
 It provides:
 
 - a canonical JSON Schema for 2D CAD geometry and tables;
-- native DXF, DWG, DGN, DRA-CAD (MPZ/MPS/MPX), DWF/DWFx, EDRW (eDrawings), EXB, HP-GL/PLT, ICD (iCAD SX), IDW, JWW, JWS, JWK, KOSDIC (KOS/STP), MI/BI, Netcad NCZ, SXF, Tfas (TFS/TFX), and vector PDF import paths;
+- native DXF, DWG, DGN, DRA-CAD (MPZ/MPS/MPX), DWF/DWFx, EDRW (eDrawings), EXB, HP-GL/PLT, ICD (iCAD SX), IDW, JWW, JWS, JWK, KOSDIC (KOS/STP), MI/BI, Netcad NCZ, SXF, Tfas (TFS/TFX), Vectorworks (VWX), and vector PDF import paths;
 - DXF R12 (`AC1009`) and R2010 (`AC1024`) export;
 - structured import/export diagnostics;
 - deterministic IR-entity to DXF-handle correspondence.
@@ -107,8 +107,20 @@ Import adapters:
 | PDF (vector plot) | PDFium page objects via `pypdfium2`; arcs, linetypes, layers, text and plot scale recovered | `cad2d-ir[pdf]` |
 | SXF SFC/P21 | backend-neutral `ezsxf` drawing | `cad2d-ir[sxf]` |
 | Tfas (TFS / TFX) | sheets and shapes of the model layout from `eztfas` | `cad2d-ir[tfas]` |
+| Vectorworks (VWX) | saved Top/Plan geometry of every design layer, dimensions, embedded images and paper layouts | `cad2d-ir[vwx]` |
 | Netcad NCZ | model space in map coordinates from `ezncz` | `cad2d-ir[ncz]` |
 | KOSDIC (KOS / STP) | one drawing sheet as plotted from `ezkosdic` | `cad2d-ir[kosdic]` |
+
+For Vectorworks drawings install `cad2d-ir[vwx]` (`ezvwx` 0.1.0a4 or later). Use
+`convert_file_to_ir("drawing.vwx")` or `convert_vwx_file_to_ir(path)`.
+Every design layer is imported; `tables.layers[*].metadata.vwx.visibility` is the
+state saved in the file (see "Vectorworks adapter" in docs/IMPORTERS.md).
+Check `result.statistics["status"]` and `result.diagnostics`. A partial read
+may contain usable geometry. For a partial read the CLI writes the JSON and
+returns exit code 1. The IR keeps images in full, including pixels
+outside the clipping path. The reader does not regenerate 3D views.
+For a named multi-sheet DXF with image files, use
+`ezvwx.cad2d.write_dxf(result, path)` with provenance enabled and `ezdxf` installed.
 
 Native adapters preserve source semantics and provenance rather than flattening
 through an intermediate DXF.

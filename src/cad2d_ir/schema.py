@@ -650,6 +650,7 @@ def _validate_source(source: Any, path: str) -> None:
         "pdf",
         "sxf",
         "tfas",
+        "vwx",
         "unknown",
     }:
         raise IRValidationError(f"{path}.format is invalid")

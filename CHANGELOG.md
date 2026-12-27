@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.26.0
+
+- Vectorworks: `.vwx` drawings are imported through `ezvwx` 0.1.0a4
+  (`cad2d-ir[vwx]`, also part of `all`): `convert_vwx_file_to_ir`,
+  `convert_file_to_ir` by the suffix, and `cad2d-ir import --format vwx`.
+  Model space holds the saved Top/Plan graphics of every design layer, in
+  millimetres; every sheet layer is a layout with its paper graphics and
+  viewports. `source.format` is `vwx`.
+- Vectorworks: `tables.layers[*].metadata.vwx.visibility` is the state of the
+  design layer in the saved file. A hidden layer is switched off unless a
+  sheet viewport shows it (`VWX_HIDDEN_LAYERS_KEPT`). Geometry that only
+  viewports show is on layers marked `metadata.vwx.sheet_only`
+  (`VWX_SHEET_ONLY_GEOMETRY`).
+- Vectorworks: the entities and viewports of a layout are moved so that the
+  printable area starts at the origin (`VWX_SHEET_ORIGIN_MOVED`);
+  `layouts[*].metadata.vwx.paper_origin_mm` is the sheet point that became the
+  origin.
+- Vectorworks: a solid fill carries `metadata.vwx.fill`, also with
+  `entity_provenance=False`, which leaves out the other per-entity metadata
+  and the per-object tables of the header and the layouts.
+- Vectorworks: `tables.layers[*].metadata.vwx.scale` is the scale of the
+  design layer, and `header.metadata.vwx.design_layers[*].entities` the
+  number of model space entities of the layer that the drawing displays. A
+  viewport carries `metadata.vwx.scale`, `metadata.vwx.cropped` (whether its
+  window is a crop saved in the file) and `metadata.vwx.order` (how many
+  entities of its sheet are drawn before it), also with
+  `entity_provenance=False`.
+- Vectorworks: `convert_vwx_file_to_ir(path, layers="classes")` puts every
+  entity on a layer named after its class instead of its design layer. It
+  reads the design layers that the saved file displays, without sheets
+  (`VWX_CLASS_LAYERS`).
+- New diagnostics: `VWX_PARTIAL_READ`, `VWX_READER_DIAGNOSTIC`,
+  `VWX_HIDDEN_LAYERS_KEPT`, `VWX_SHEET_ONLY_GEOMETRY`,
+  `VWX_HIDDEN_CLASS_OBJECTS_SKIPPED`, `VWX_NON_PLAN_OBJECTS_SKIPPED`,
+  `VWX_SHEET_ORIGIN_MOVED` and `VWX_CLASS_LAYERS`.
+
 ## 0.25.0
 
 - DGN: dimension elements (type 33) are drawn. A DGN dimension stores what it

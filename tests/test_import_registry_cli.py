@@ -27,6 +27,7 @@ def test_detect_source_format_is_case_insensitive() -> None:
     assert detect_source_format("drawing.TFS") == "tfas"
     assert detect_source_format("drawing.NCZ") == "ncz"
     assert detect_source_format("drawing.KOS") == "kosdic"
+    assert detect_source_format("drawing.VWX") == "vwx"
 
     with pytest.raises(UnsupportedSourceFormatError):
         detect_source_format("drawing.bin")

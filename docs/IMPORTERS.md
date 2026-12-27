@@ -1287,3 +1287,84 @@ them, in the coordinates of the sheet.
 Not converted: the other sheets of a file, the saved preview image, the
 management data of the header (project, drawing and revision fields) and
 raster images.
+
+## Vectorworks adapter
+
+`convert_vwx_file_to_ir` reads a Vectorworks drawing (`.vwx`) through `ezvwx`
+(`cad2d-ir[vwx]`, 0.1.0a4 or later). `ezvwx` reads the saved 2D graphics of
+the file: it does not regenerate 3D views, plug-in objects or worksheet
+formulas, so what a drawing shows only after Vectorworks recomputes it is not
+there. A file that is not a Vectorworks drawing, or of a version the reader
+does not know, is an `ImporterError`.
+
+| Vectorworks source | IR mapping | Notes |
+| --- | --- | --- |
+| design layer | layer of the same name | every design layer is imported, hidden ones as well (below). A name that an IR table cannot hold, or that is used twice, is changed; `header.metadata.vwx.design_layers` has both names |
+| class | not a layer | `metadata.vwx.class_name` of each entity (with provenance), and `header.metadata.vwx.classes`. With `layers="classes"` the classes are the layers (below) |
+| line, rectangle, polygon, polyline, arc, oval | `LINE`, `LWPOLYLINE`, `ARC`, `CIRCLE`, `ELLIPSE` | Top/Plan graphics, in millimetres, relative to the internal origin of the file |
+| fill | solid `HATCH`, or `HATCH` with `pattern_lines` | a solid fill carries `metadata.vwx.fill`: its colour is paint, so a white fill covers what is below it |
+| text | `TEXT`, `MTEXT` | |
+| symbol | block and `INSERT` | expanded when a viewport shows only part of it |
+| dimension | `DIMENSION` with a block of its own | |
+| image | `IMAGE` with its data | |
+| wall, plug-in object | their saved Top/Plan graphics | |
+| sheet layer | layout | paper graphics, annotations and the saved line work of elevations are entities of the layout; a viewport of a plan is a viewport of the layout |
+| object of a hidden class | not converted | `VWX_HIDDEN_CLASS_OBJECTS_SKIPPED`, unless a viewport shows it (below) |
+| object without Top/Plan graphics (3D only) | not converted | `VWX_NON_PLAN_OBJECTS_SKIPPED` |
+
+**Layers as saved.** A Vectorworks file stores, for each design layer, whether
+the drawing displays it, and each sheet viewport has its own list of layers.
+The IR has one state per layer. `tables.layers[*].metadata.vwx.visibility`
+is the saved state (`visible`, `gray` or `hidden`), and `visible` is `false`
+for a hidden layer that no viewport shows. A hidden layer that a viewport
+shows stays on, because a viewport cannot show a layer that is off
+(`VWX_HIDDEN_LAYERS_KEPT`). A consumer that wants model space as the file
+displays it hides the layers whose `metadata.vwx.visibility` is `hidden`.
+`metadata.vwx.scale` is the scale of the design layer (the denominator: 100
+for 1:100). Each entry of `header.metadata.vwx.design_layers` has `entities`:
+the number of model space entities of that layer that the drawing displays,
+which tells the scale that most of the drawing is drawn at.
+
+**Geometry of sheets only.** A viewport can show a class that the drawing
+hides. Such objects belong to a design layer but are not part of what the
+drawing displays, so they are on layers of their own, marked
+`metadata.vwx.sheet_only` (`VWX_SHEET_ONLY_GEOMETRY`). `ezvwx` already gives
+geometry that viewports show differently a layer `<layer>_VWX_<n>`; the part
+of a layer that only viewports show is split off under the next free name of
+that form, and a viewport hides it exactly when it hides the layer it came
+from. A symbol instance that only viewports show stays with its definition.
+
+**Sheets.** Vectorworks stores where the printable area lies on the sheet.
+The entities and viewports of a layout are moved so that the lower left
+corner of the printable area is the origin, which is where the IR expects the
+paper (`VWX_SHEET_ORIGIN_MOVED`). `layouts[*].metadata.vwx.paper_origin_mm` is
+the sheet point that became the origin and `page_center_mm` is given in the
+moved coordinates; `paper.size_mm` and `paper.margins_mm` are those of the
+printer setup when the file has one, otherwise the printable area. A viewport
+carries `metadata.vwx.scale` (the denominator) and `metadata.vwx.cropped`:
+whether its window is a crop saved in the file, or only the extent of what it
+shows. `metadata.vwx.order` is its place in the stacking order of the sheet:
+the number of entities of the layout that are drawn before what the viewport
+shows (a border below it, its annotations above it). It is left out when the
+file does not tell. These three are there without provenance as well.
+
+**Classes as layers.** `convert_vwx_file_to_ir(path, layers="classes")` puts
+every entity on a layer named after its class, which is how Vectorworks can
+export a drawing to DXF and DWG. It reads what the drawing itself displays:
+the design layers that are visible in the saved file. Sheets are not imported
+in this mode, because a viewport chooses design layers. A class without a
+name is `Class <record number>`, and of two classes whose names differ only
+by case the later one gets its record number (`VWX_CLASS_LAYERS`). The
+document says so in `header.metadata.vwx.layers` (`"classes"`).
+
+`result.statistics["status"]` is the status `ezvwx` gives the conversion
+(`ok`, `partial`, `unsupported`, `empty`, `hidden`), and
+`VWX_PARTIAL_READ` / `VWX_READER_DIAGNOSTIC` carry what it reports.
+`statistics` also has `hidden_design_layers`,
+`hidden_layers_shown_by_viewports`, `sheet_only_entities`,
+`sheet_only_layers` and `sheets_moved`.
+
+With `entity_provenance=False` the entities and viewports carry no `source`
+and no `metadata` except the fill mark, and the per-object tables
+(`header.metadata.vwx.containers` and `layouts[*].metadata.vwx.containers`)
+are left out. `ezvwx.cad2d.write_dxf` needs the provenance.

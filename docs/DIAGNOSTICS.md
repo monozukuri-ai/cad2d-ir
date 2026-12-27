@@ -296,6 +296,23 @@ sheets in `details`:
 | `TFAS_TEXT_ANCHOR_UNKNOWN` | info | assumed | A text has an alignment that is not identified; its insertion point was taken as the lower left corner. `details.codes` has the stored codes. |
 | `TFAS_TEXT_VERTICAL_IGNORED` | info | normalized | A text in a font for vertical writing is laid out horizontally. |
 
+## Vectorworks diagnostics
+
+| Code | Severity | Action | Condition |
+|---|---|---|---|
+| `VWX_PARTIAL_READ` | warning | — | Some or all selected VWX content could not be reproduced. The status and skipped model and paper object counts are in `details`. |
+| `VWX_READER_DIAGNOSTIC` | warning | varies | A VWX object or table needs attention. See the action, original `details.reader_code`, source ID and path when available. |
+| `VWX_HIDDEN_LAYERS_KEPT` | info | preserved_metadata | Design layers that are hidden in the saved file were imported. `tables.layers[*].metadata.vwx.visibility` has the saved state; a hidden layer is switched off unless a sheet viewport shows it. `details.layers` is their number and `details.shown_by_viewports` the number left on for a viewport. |
+| `VWX_SHEET_ONLY_GEOMETRY` | info | preserved_metadata | Geometry that only sheet viewports show (a class that is hidden in the drawing and shown by a viewport) is on layers marked `metadata.vwx.sheet_only`. `details.entities` and `details.layers` count them. |
+| `VWX_HIDDEN_CLASS_OBJECTS_SKIPPED` | info | skipped | Objects of classes that are hidden in the saved file were left out. `details.count` is their number. |
+| `VWX_NON_PLAN_OBJECTS_SKIPPED` | info | skipped | Objects without saved Top/Plan graphics (3D only) were left out. `details.count` is their number. |
+| `VWX_SHEET_ORIGIN_MOVED` | info | normalized | Sheets were moved so that the printable area starts at the origin. `layouts[*].metadata.vwx.paper_origin_mm` is the sheet point that became the origin; `details.layouts` is the number of sheets moved. |
+| `VWX_CLASS_LAYERS` | info | normalized | With `layers="classes"` the layers are the classes of the drawing. Design layers that are hidden in the saved file and sheet layers were not imported; `details` has the number of classes, hidden design layers and sheet layers. |
+
+`details.reader_code` of `VWX_READER_DIAGNOSTIC` is the code `ezvwx` reports,
+with the prefix `vwx.` (`vwx.approximation`, `vwx.unsupported_object`,
+`vwx.gradient_fill`, ...). The set belongs to `ezvwx` and can grow with it.
+
 ## Netcad NCZ diagnostics
 
 The NCZ adapter (`ezncz`) reports per drawing, with the number of entities or

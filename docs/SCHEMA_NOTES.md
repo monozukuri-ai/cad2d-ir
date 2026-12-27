@@ -581,6 +581,32 @@ and `source.metadata.kosdic` records the `ezkosdic` version and the
 `sheets`, `views` and `callouts` as `ezkosdic` states them, in the
 coordinates of the sheet.
 
+## Vectorworks drawings
+
+`header.metadata.vwx` is written by `ezvwx`: units, the user origin, the
+design layers (`id`, `name`, `ir_name`, `visibility`, `scale`), the sheet
+layers, classes, symbol definitions, colours and hatches. The importer adds:
+
+```json
+"tables": {"layers": {
+  "1F": {"visible": true, "metadata": {"vwx": {"visibility": "visible"}}},
+  "2F": {"visible": false, "metadata": {"vwx": {"visibility": "hidden"}}},
+  "1F_VWX_1": {"visible": true,
+               "metadata": {"vwx": {"visibility": "visible", "sheet_only": true}}}
+}}
+```
+
+`visibility` is the state of the design layer in the saved file. `visible`
+is the state the IR needs: `false` only for a hidden layer that no sheet
+viewport shows. `sheet_only` marks a layer whose geometry only viewports show
+(a class that the drawing hides and a viewport shows).
+
+A layout has `metadata.vwx.page_size_mm` (the printable area),
+`paper_size_mm` (the medium, when the file has a printer setup),
+`page_center_mm` (the centre of the printable area, in the coordinates of the
+layout) and `paper_origin_mm` (the point of the Vectorworks sheet that is the
+origin of the layout). A solid `HATCH` has `metadata.vwx.fill: true`.
+
 ## Current conversion limitations
 
 - `constraints` are IR-only metadata today and are omitted on DXF export.

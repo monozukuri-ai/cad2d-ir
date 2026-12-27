@@ -17,7 +17,7 @@ wheels = [
 
 [[package]]
 name = "cad2d-ir"
-version = "0.25.0"
+version = "0.26.0"
 source = { editable = "." }
 dependencies = [
     { name = "cad2d-ir-native" },
@@ -37,6 +37,7 @@ all = [
     { name = "ezncz" },
     { name = "ezsxf" },
     { name = "eztfas" },
+    { name = "ezvwx" },
     { name = "pypdfium2" },
 ]
 dgn = [
@@ -87,6 +88,9 @@ sxf = [
 tfas = [
     { name = "eztfas" },
 ]
+vwx = [
+    { name = "ezvwx" },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -124,13 +128,15 @@ requires-dist = [
     { name = "ezsxf", marker = "extra == 'sxf'", specifier = ">=0.2,<0.4" },
     { name = "eztfas", marker = "extra == 'all'", specifier = ">=0.1.0a2,<0.2" },
     { name = "eztfas", marker = "extra == 'tfas'", specifier = ">=0.1.0a2,<0.2" },
+    { name = "ezvwx", marker = "extra == 'all'", specifier = ">=0.1.0a4,<0.2" },
+    { name = "ezvwx", marker = "extra == 'vwx'", specifier = ">=0.1.0a4,<0.2" },
     { name = "icadkit", marker = "extra == 'icad'", specifier = ">=0.3.12,<0.4" },
     { name = "inventor-kit", marker = "python_full_version >= '3.11' and extra == 'idw'", specifier = ">=0.11,<0.12" },
     { name = "jsonschema", specifier = ">=4.23.0" },
     { name = "pypdfium2", marker = "extra == 'all'", specifier = ">=4.30,<6" },
     { name = "pypdfium2", marker = "extra == 'pdf'", specifier = ">=4.30,<6" },
 ]
-provides-extras = ["dwg", "dgn", "dracad", "dwf", "edrawings", "exb", "hpgl", "icad", "idw", "jww", "kosdic", "mi", "ncz", "pdf", "sxf", "tfas", "all"]
+provides-extras = ["dwg", "dgn", "dracad", "dwf", "edrawings", "exb", "hpgl", "icad", "idw", "jww", "kosdic", "mi", "ncz", "pdf", "sxf", "tfas", "vwx", "all"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -474,6 +480,20 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/a4/59/86606eb23274885d4bb136d336b9afc9e7bb9e94117763b31b667ba41a46/eztfas-0.1.0a2-cp310-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:152096613b32cf65dd296ca26c0a8ca57586b5682c16771be0d006c56048ae14", size = 487896, upload-time = "2026-12-05T16:16:35.389Z" },
     { url = "https://files.pythonhosted.org/packages/8c/87/3fa08bfaaf95b27dd28c6972c8c5889bc4c1539d02e4c71150c2d8009a21/eztfas-0.1.0a2-cp310-abi3-win_amd64.whl", hash = "sha256:f2be8a818143189475c7cfa880fcedc5a53a0b764d3eac461975354ab5f0a9ec", size = 387784, upload-time = "2026-12-05T16:16:36.327Z" },
     { url = "https://files.pythonhosted.org/packages/60/6e/b1eb011663d3bc2f6b172185506ffb568f8634fc3d05ec907dd9f2eea4cb/eztfas-0.1.0a2-cp310-abi3-win_arm64.whl", hash = "sha256:2614afd60475261508556bf79dadfe4e3b8b3845be08f9049ac7cd3335d11030", size = 388698, upload-time = "2026-12-05T16:16:37.482Z" },
+]
+
+[[package]]
+name = "ezvwx"
+version = "0.1.0a4"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/42/0e/915daeb5fea9fa90792b9f00e7ae3d7ac8b38b8747888cdd87b9abc43d94/ezvwx-0.1.0a4.tar.gz", hash = "sha256:f99570febf1677f1da0c979df587e787e83ca4001a8916df4c1cf6adcc1183ce", size = 159634, upload-time = "2026-12-27T01:53:58.253Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fa/c0/cb59f0c01ce00d160fd14c127db00fa0d409e06214e8b954d49b9e6e1bff/ezvwx-0.1.0a4-cp310-abi3-macosx_10_12_x86_64.whl", hash = "sha256:62811b7d755a6ddad567fe3fb1ee55723661e0a323490b69a54ece4e9f9375c9", size = 746421, upload-time = "2026-12-27T01:53:51.297Z" },
+    { url = "https://files.pythonhosted.org/packages/0f/3e/be3857c7428f02d926fb666ce98cab8f5e5069a9e3867b19b65d55db7df5/ezvwx-0.1.0a4-cp310-abi3-macosx_11_0_arm64.whl", hash = "sha256:a67ea0bb25647f220be5672a02c2259958eb9d4cbd217dd0e0a9641c960cc0b6", size = 724109, upload-time = "2026-12-27T01:53:52.309Z" },
+    { url = "https://files.pythonhosted.org/packages/45/77/88cfce0ec6e21dddba018d0083406dd1b9dd82c8ef7e15c839580ea17dfd/ezvwx-0.1.0a4-cp310-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:e7242b30393bd89e353889de4c0f4164b75cb4f767eb5096322016e3944635ba", size = 744589, upload-time = "2026-12-27T01:53:53.566Z" },
+    { url = "https://files.pythonhosted.org/packages/a7/0a/b2c95cca53cabe11c9e13da186a60c0d237d203a5b7e8d21d5783d1d4e1f/ezvwx-0.1.0a4-cp310-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:9031a220d938487d79a58be43b84dc37ea6f767d86cbf574f4ed05a576b77576", size = 790466, upload-time = "2026-12-27T01:53:54.662Z" },
+    { url = "https://files.pythonhosted.org/packages/64/16/ec1fc74dd1b2aa4f33571f2cd1d131e511becc0c383bf77bd5644c72a468/ezvwx-0.1.0a4-cp310-abi3-win_amd64.whl", hash = "sha256:ab68a0af68b85a761538825bcf0119512f77a69fe0fea39d9b8c0c2a73ba7f1c", size = 688384, upload-time = "2026-12-27T01:53:55.599Z" },
+    { url = "https://files.pythonhosted.org/packages/9b/37/0fe5eed6d25c5b2b5b69292a0119d54b9bcad449de27fe7f69381de17d98/ezvwx-0.1.0a4-cp310-abi3-win_arm64.whl", hash = "sha256:d4f068a20d173868c124c744e01804122bd3e0b940a491a70f9e3332f3021bd1", size = 644192, upload-time = "2026-12-27T01:53:57.082Z" },
 ]
 
 [[package]]

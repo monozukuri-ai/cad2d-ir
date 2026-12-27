@@ -290,7 +290,7 @@ def convert_file_to_ir(
     """Convert a supported CAD file to IR using format detection or an explicit adapter.
 
     ``entity_provenance=False`` omits per-entity ``source``/``metadata`` (JWW,
-    IDW, EXB, DRA-CAD; DWF omits ``source``), roughly halving peak memory for render-only
+    IDW, EXB, DRA-CAD, VWX; DWF omits ``source``), roughly halving peak memory for render-only
     imports of very large drawings.
     ``keep_3d=True`` (DWG/DXF) returns the geometry before XY projection in
     ``ImportResult.model3d``; see ``cad2d_ir.model3d``.
@@ -824,6 +824,37 @@ def convert_kosdic_file_to_ir(
         ),
         sheet_id=sheet_id,
         source_name=source_name,
+    )
+
+
+def convert_vwx_file_to_ir(
+    path: str | Path,
+    *,
+    ir_version: str = CURRENT_IR_VERSION,
+    validate: bool = True,
+    strict: bool = True,
+    entity_provenance: bool = True,
+    layers: Literal["design_layers", "classes"] = "design_layers",
+) -> ImportResult:
+    """Read Vectorworks Top/Plan geometry and sheet layouts using ezvwx.
+
+    Unsupported saved geometry is reported in diagnostics and statistics.
+    An unreadable container always raises an importer error.
+
+    ``layers="classes"`` gives one IR layer per class instead of one per design
+    layer: the design layers that the saved file displays, without sheets.
+    """
+    from cad2d_ir.importers.vwx import convert_vwx_file_to_ir as import_vwx
+
+    return import_vwx(
+        path,
+        options=ImportOptions(
+            ir_version=ir_version,
+            validate=validate,
+            strict=strict,
+            entity_provenance=entity_provenance,
+        ),
+        layers=layers,
     )
 
 

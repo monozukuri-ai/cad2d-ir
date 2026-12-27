@@ -28,6 +28,7 @@ from cad2d_ir.api import (
     convert_pdf_file_to_ir,
     convert_sxf_file_to_ir,
     convert_tfas_file_to_ir,
+    convert_vwx_file_to_ir,
     dump_ir_json,
     load_ir_json,
 )
@@ -102,6 +103,7 @@ __all__ = [
     "convert_pdf_file_to_ir",
     "convert_sxf_file_to_ir",
     "convert_tfas_file_to_ir",
+    "convert_vwx_file_to_ir",
     "dxf_to_ir",
     "dump_ir_json",
     "detect_source_format",

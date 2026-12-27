@@ -34,6 +34,7 @@ ADAPTER_PACKAGES = {
     "pdf": "pypdfium2",
     "sxf": "ezsxf",
     "tfas": "eztfas",
+    "vwx": "ezvwx",
 }
 # These adapters require explicit opt-in for licensing/dependency or platform reasons.
 EXPLICIT_EXTRAS = {"idw", "icad", "edrawings", "dracad"}

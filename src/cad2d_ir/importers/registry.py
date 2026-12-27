@@ -51,6 +51,7 @@ _SUFFIX_TO_FORMAT = {
     ".tfs": "tfas",
     ".tfx": "tfas",
     ".tft": "tfas",
+    ".vwx": "vwx",
 }
 
 
@@ -224,6 +225,11 @@ def import_file(
         from cad2d_ir.importers.pdf import convert_pdf_file_to_ir
 
         return convert_pdf_file_to_ir(source_path, options=import_options)
+
+    if normalized_format == "vwx":
+        from cad2d_ir.importers.vwx import convert_vwx_file_to_ir
+
+        return convert_vwx_file_to_ir(source_path, options=import_options)
 
     if normalized_format == "tfas":
         from cad2d_ir.importers.tfas import convert_tfas_file_to_ir

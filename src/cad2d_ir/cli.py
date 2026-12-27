@@ -67,7 +67,7 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Import a supported CAD file "
             "(DXF, DWG, DGN, DRA-CAD, DWF, EXB, HP-GL, IDW, JWW, JWS, JWK, MI/BI, PDF, "
-            "SXF, or Tfas) "
+            "SXF, Tfas, or VWX) "
             "to IR JSON"
         ),
     )
@@ -98,6 +98,7 @@ def build_parser() -> argparse.ArgumentParser:
             "pdf",
             "sxf",
             "tfas",
+            "vwx",
         ),
         help="Source format (default: detect from filename)",
     )

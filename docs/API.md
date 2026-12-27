@@ -6,7 +6,7 @@ Use `cad2d_ir.api` for file imports and diagnostic-aware DXF export.
 
 ### `convert_file_to_ir(path, *, source_format="auto", ir_version="0.2.0", validate=True, strict=True, curve_segments=96, encoding="auto")`
 
-Dispatches to the DXF, DWG, DGN, DRA-CAD, DWF/DWFx, EXB, IDW, JWW, JWS, JWK, KOSDIC, MI/BI, NCZ, PDF, SXF, or Tfas adapter and returns
+Dispatches to the DXF, DWG, DGN, DRA-CAD, DWF/DWFx, EXB, IDW, JWW, JWS, JWK, KOSDIC, MI/BI, NCZ, PDF, SXF, Tfas, or VWX adapter and returns
 `ImportResult`:
 
 - `document`: imported IR document
@@ -52,6 +52,7 @@ Format-specific helpers are also public:
 - `convert_tfas_file_to_ir(path, *, entity_provenance=True, limits=None, source_name=None, ...)` (CADWe'll Tfas TFS / TFX / TFT, `eztfas`)
 - `convert_ncz_file_to_ir(path, *, entity_provenance=True, limits=None, source_name=None, ...)` (Netcad NCZ, `ezncz`)
 - `convert_kosdic_file_to_ir(path, *, entity_provenance=True, sheet_id=None, source_name=None, ...)` (KOSDIC `.kos` / `.stp`, `ezkosdic`)
+- `convert_vwx_file_to_ir(path, *, entity_provenance=True, layers="design_layers", ...)` (Vectorworks `.vwx`, `ezvwx`)
 - `convert_dxf_text_to_ir(dxf_text, ...)`
 
 PDF import reads page objects through PDFium (`cad2d-ir[pdf]`). `pages` selects
@@ -106,6 +107,13 @@ and strokes with a width as solid fills of their outlines; `sheet_id` selects
 another sheet. A sheet with one upright view at scale 1 is in the coordinates
 of the model, any other sheet in those of the sheet (see "KOSDIC adapter" in
 docs/IMPORTERS.md).
+
+Vectorworks import reads `.vwx` drawings through `ezvwx` (`cad2d-ir[vwx]`):
+the saved Top/Plan graphics of every design layer as model space, in
+millimetres, and every sheet layer as a layout with its viewports. A design
+layer that is hidden in the saved file is switched off unless a sheet viewport
+shows it, and `tables.layers[*].metadata.vwx.visibility` has the saved state.
+3D views are not regenerated (see "Vectorworks adapter" in docs/IMPORTERS.md).
 
 `DxfToIrResult` contains `document`, `diagnostics`,
 `warnings`, and an `encoding` convenience property for file input.
